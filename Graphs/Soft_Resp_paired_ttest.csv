@@ -1,0 +1,5 @@
+"species",".y.","group1","group2","n1","n2","statistic","df","p","p.adj","p.adj.signif"
+"1","Mdi_Xen","respiration_h_AFDW","Stony coral dominance","Soft coral dominance",9,9,1.58849111080646,8,0.151,0.151,"ns"
+"2","Pru_Xen","respiration_h_AFDW","Stony coral dominance","Soft coral dominance",9,9,1.35380013190908,8,0.213,0.213,"ns"
+"3","Mdi_Sin","respiration_h_AFDW","Stony coral dominance","Soft coral dominance",9,9,0.686077309803668,8,0.512,0.512,"ns"
+"4","Pru_Sin","respiration_h_AFDW","Stony coral dominance","Soft coral dominance",9,9,3.17696601942964,8,0.013,0.013,"*"

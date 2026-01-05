@@ -1,0 +1,5 @@
+"species",".y.","group1","group2","n1","n2","statistic","df","p","p.adj","p.adj.signif"
+"1","Mdi_Cau","gross_photo_h_AFDW","Stony coral dominance","Macroalgae dominance",9,9,-5.66015229768725,8,0.000476,0.000476,"***"
+"2","Pru_Cau","gross_photo_h_AFDW","Stony coral dominance","Macroalgae dominance",9,9,-1.58695175580678,8,0.151,0.151,"ns"
+"3","Mdi_Pey","gross_photo_h_AFDW","Stony coral dominance","Macroalgae dominance",9,9,3.67462423401436,8,0.006,0.006,"**"
+"4","Pru_Pey","gross_photo_h_AFDW","Stony coral dominance","Macroalgae dominance",9,9,4.34205686020107,8,0.002,0.002,"**"

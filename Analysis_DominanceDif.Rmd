@@ -1,0 +1,733 @@
+# Load packages
+```{r include=FALSE}
+library(tidyverse)
+library(lubridate)
+library(ggpubr)
+library(rstatix)
+library(patchwork)
+```
+
+
+# Load Data
+```{r include=FALSE}
+dat <- read_csv(file = "Data/ExpectedValues_percombination.csv")%>%
+          dplyr::select(-...1)
+
+# get column with species in incubation (without fragment ID)
+dat$species_all <- dat$fragment_ID %>%  gsub("A1", "",.) %>% gsub("A2", "",.) %>% gsub("A3", "",.)%>% gsub("A4", "",.)%>% gsub("B1", "", .) %>% gsub("B2", "", .) %>% gsub("B3", "", .)%>% gsub("B4", "",.)%>% gsub("C1", "", .) %>% gsub("C2", "", .) %>% gsub("C3", "", .) %>% gsub("C4", "",.) %>% gsub("[[:digit:]]+", "", .)
+```
+
+-------# Outlier exclusion of all_dom
+```{r}
+# Calc outliers in Polycultures
+dat_all <- dat %>% 
+mutate(Calc_umol_h_con=ifelse(fragment_ID=="XenA1_XenA3_PruB1" & day == 26, NA, Calc_umol_h_con),#soft_dom
+Calc_umol_AFDW_mg=ifelse(fragment_ID=="XenA1_XenA3_PruB1" & day == 26, NA, Calc_umol_AFDW_mg),
+TA_umolL=ifelse(fragment_ID=="XenA1_XenA3_PruB1" & day == 26, NA, TA_umolL),
+
+Calc_umol_h_con=ifelse(fragment_ID=="SinB2_PeyB2_PruB2" & day == 33, NA, Calc_umol_h_con),#triple
+Calc_umol_AFDW_mg=ifelse(fragment_ID=="SinB2_PeyB2_PruB2" & day == 33, NA, Calc_umol_AFDW_mg),
+TA_umolL=ifelse(fragment_ID=="SinB2_PeyB2_PruB2" & day == 33, NA, TA_umolL),
+
+Calc_umol_h_con=ifelse(fragment_ID=="PruB2_PruB3_CauA2" & day == 10, NA, Calc_umol_h_con),#stony_dom_m
+Calc_umol_AFDW_mg=ifelse(fragment_ID=="PruB2_PruB3_CauA2" & day == 10, NA, Calc_umol_AFDW_mg),
+TA_umolL=ifelse(fragment_ID=="PruB2_PruB3_CauA2" & day == 10, NA, TA_umolL))
+
+```
+
+# calculate difference between observed and expected values and normalize to % (called relative difference or realtive error)
+```{r}
+# ((100/ exp)* net_obs) -100, rewritten it is ((net_obs/exp)*100)-100, is the same as ((net_obs/exp)-1)*100
+
+dat_all$exp_obs_net_photo <- with(dat_all, dat_all$net_photo_h_AFDW - dat_all$exp_net_AFDW)
+dat_all$exp_obs_net_photo_perc <- with(dat_all, ((100 / dat_all$exp_net_AFDW) * dat_all$net_photo_h_AFDW)-100)
+dat_all$exp_obs_net_photo_perc <- round(dat_all$exp_obs_net_photo_perc, 5)
+
+dat_all$exp_obs_gross_photo <- with(dat_all, dat_all$gross_photo_h_AFDW - dat_all$exp_gross_AFDW)
+dat_all$exp_obs_gross_photo_perc <- with(dat_all, ((100 / dat_all$exp_gross_AFDW) * dat_all$gross_photo_h_AFDW)-100)
+dat_all$exp_obs_gross_photo_perc <- round(dat_all$exp_obs_gross_photo_perc, 5)
+
+dat_all$exp_obs_respiration <- with(dat_all, dat_all$respiration_h_AFDW - dat_all$exp_resp_AFDW)
+dat_all$exp_obs_respiration_perc <- with(dat_all, ((100 / dat_all$exp_resp_AFDW) * dat_all$respiration_h_AFDW)-100)
+dat_all$exp_obs_respiration_perc <- round(dat_all$exp_obs_respiration_perc, 5)
+
+dat_all$exp_obs_calc <- with(dat_all, dat_all$Calc_umol_AFDW_mg - dat_all$exp_calc_AFDW)
+dat_all$exp_obs_calc_perc <- with(dat_all, ((100 / dat_all$exp_calc_AFDW) * dat_all$Calc_umol_AFDW_mg)-100)
+dat_all$exp_obs_calc_perc <- round(dat_all$exp_obs_calc_perc, 5)
+
+# exclude outdated dataframe
+rm(dat)
+```
+
+
+# Preparation plots
+```{r}
+all_dom <- dat_all %>%  filter(Category == "stony_dom_s" | Category == "stony_dom_m" | Category == "soft_dom" | Category == "mac_dom")
+
+all_dom$species_all <- factor(all_dom$species_all,levels= c("Xen_Xen_Mdi", "Sin_Sin_Mdi", "Xen_Xen_Pru", "Sin_Sin_Pru","Mdi_Mdi_Xen", "Mdi_Mdi_Sin","Pru_Pru_Xen", "Pru_Pru_Sin", "Cau_Cau_Mdi", "Pey_Pey_Mdi", "Cau_Cau_Pru", "Pey_Pey_Pru",  "Mdi_Mdi_Cau", "Mdi_Mdi_Pey","Pru_Pru_Cau",  "Pru_Pru_Pey"))
+
+# Theme for all ggplots
+ theme2 <- theme_classic() +
+          theme(legend.position = "bottom",
+         legend.text = element_text(size = 15),
+          plot.margin = unit(c(1,0.2,0.2,1), "cm"),
+          axis.text.x = element_blank(),
+          axis.title.x=element_blank(),
+          axis.text.y = element_text(size = 13, vjust = 0.5, color = "black"),
+          axis.title.y =element_text(hjust = 0.5, size=13,face="bold",margin=margin(0,12,0,0)))
+
+ theme <- theme_classic() +
+          theme(legend.position = "bottom",
+         legend.text = element_text(size = 15),
+          plot.margin = unit(c(1,0.2,0.2,1), "cm"),
+          axis.text.x = element_text(size = 13, color = "black", face= "italic", angle = 45, hjust= 1),
+          axis.title.x=element_blank(),
+          axis.text.y = element_text(size = 13, vjust = 0.5, color = "black"),
+          axis.title.y =element_text(hjust = 0.5, size=13,face="bold",margin=margin(0,12,0,0)))
+```
+
+
+
+
+#------------ Graph with actual values and expected values in one
+
+# stats for expected graphs
+
+```{r}
+# soft coral
+domin <- all_dom
+
+domin$species_all <- factor(domin$species_all, levels=c("Mdi_Mdi_Xen","Pru_Pru_Xen",  "Mdi_Mdi_Sin", "Pru_Pru_Sin", "Xen_Xen_Mdi","Xen_Xen_Pru","Sin_Sin_Mdi", "Sin_Sin_Pru","Mdi_Mdi_Cau","Pru_Pru_Cau","Mdi_Mdi_Pey","Pru_Pru_Pey","Cau_Cau_Mdi","Cau_Cau_Pru", "Pey_Pey_Mdi", "Pey_Pey_Pru"))
+```
+
+```{r}
+# Get dataframe with melted results
+
+# Netto photo
+Net_all <- domin %>%  dplyr::select("species_all", "net_photo_h_AFDW") %>%
+        mutate(Label = as.factor("Net Photo")) %>%
+        dplyr::rename(Netphoto = net_photo_h_AFDW)
+
+ExpNet_all <- domin %>%  dplyr::select("species_all", "exp_net_AFDW") %>%
+        mutate(Label = as.factor("ExpNet Photo")) %>%
+        dplyr::rename(Netphoto = exp_net_AFDW)
+
+Net_dom_all <- rbind(Net_all, ExpNet_all)
+rm(Net_all, ExpNet_all)
+
+# Gross photo
+Gross_all <- domin %>%  dplyr::select("species_all", "gross_photo_h_AFDW") %>%
+        mutate(Label = as.factor("Gross Photo")) %>%
+        dplyr::rename(Grossphoto = gross_photo_h_AFDW)
+
+ExpGross_all <- domin %>%  dplyr::select("species_all", "exp_gross_AFDW") %>%
+        mutate(Label = as.factor("ExpGross Photo")) %>%
+        dplyr::rename(Grossphoto = exp_gross_AFDW)
+
+Gross_dom_all <- rbind(Gross_all, ExpGross_all)
+rm(Gross_all, ExpGross_all)
+
+# Respiration
+Resp_all <- domin %>%  dplyr::select("species_all", "respiration_h_AFDW") %>%
+        mutate(Label = as.factor("Resp")) %>%
+        dplyr::rename(Respiration = respiration_h_AFDW)
+
+ExpResp_all <- domin %>%  dplyr::select("species_all", "exp_resp_AFDW") %>%
+        mutate(Label = as.factor("ExpResp")) %>%
+        dplyr::rename(Respiration = exp_resp_AFDW)
+
+Resp_dom_all <- rbind(Resp_all, ExpResp_all)
+rm(Resp_all, ExpResp_all)
+
+# Calcification
+Calc_all <- domin %>%  dplyr::select("species_all", "Calc_umol_AFDW_mg") %>%
+        mutate(Label = as.factor("Calc")) %>%
+        dplyr::rename(Calcification = Calc_umol_AFDW_mg)
+
+ExpCalc_all <- domin %>%  dplyr::select("species_all", "exp_calc_AFDW") %>%
+        mutate(Label = as.factor("ExpCalc")) %>%
+        dplyr::rename(Calcification = exp_calc_AFDW)
+
+Calc_dom_all <- rbind(Calc_all, ExpCalc_all)
+rm(Calc_all, ExpCalc_all)
+```
+
+```{r}
+# Function asterisk
+asterisk <- function(test, p) {test %>% 
+                            mutate(sign = case_when(p < 0.001 ~ "***",
+                                                    p < 0.01 & p > 0.001  ~ "**",
+                                                    p < 0.05 & p > 0.01 ~ "*",
+                                                    p > 0.05 ~ ""))
+  }
+  
+#check requirements
+# Preconditions check normality of differences in paired t test.
+# Homogenity of variance is not important for paired t test 
+#  Does the differences of the pairs follow a normal distribution? P >0.05
+
+#test if data is normally distributed
+# Net
+dif_net_all<- with(Net_dom_all, Netphoto[Label == "Net Photo"] - Netphoto[Label == "ExpNet Photo"])
+
+shapiro.test(dif_net_all) # test -> not good
+hist(dif_net_all,xlab='Differences') # check graphically
+qqnorm(dif_net_all) 
+qqline(dif_net_all)
+
+# Resp
+dif_resp_all <- with(Resp_dom_all, Respiration[Label == "Resp"] - Respiration[Label == "ExpResp"])
+
+shapiro.test(dif_resp_all) # test -> not good
+hist(dif_resp_all,xlab='Differences') # check graphically
+qqnorm(dif_resp_all) 
+qqline(dif_resp_all)
+
+
+# Gross
+dif_gross_all <- with(Gross_dom_all, Grossphoto[Label == "Gross Photo"] - Grossphoto[Label == "ExpGross Photo"])
+
+shapiro.test(dif_gross_all) # test -> not good
+hist(dif_gross_all,xlab='Differences') # check graphically
+qqnorm(dif_gross_all) 
+qqline(dif_gross_all)
+
+
+# Calc
+dif_calc_all <- with(Calc_dom_all, Calcification[Label == "Calc"] - Calcification[Label == "ExpCalc"])
+
+shapiro.test(dif_calc_all) # test -> not good
+hist(dif_calc_all,xlab='Differences') # check graphically
+qqnorm(dif_calc_all) 
+qqline(dif_calc_all)
+
+
+#  compare all expected to observed via an paired wilcox rank test
+test_net_all <- Net_dom_all %>%
+   group_by(species_all) %>%
+   wilcox_test(
+     Netphoto ~ Label,
+     paired = TRUE,
+     p.adj = "bonferroni"
+   )
+# get significant signs for graph
+test_net_all <- test_net_all %>% asterisk(p)
+net_sig_all <- test_net_all$sign
+# get rid of ns
+#net_sig_all<- gsub("ns","",net_sig_all) 
+#net_sig_all <-gsub("\\*\\*\\*\\*", "***", net_sig_all)
+
+
+test_resp_all <-Resp_dom_all %>%
+   group_by(species_all) %>%
+   wilcox_test(
+     Respiration ~ Label,
+     paired = TRUE,
+     p.adjust.method = "bonferroni"
+   )
+
+
+# get significant signs for graph
+test_resp_all <- test_resp_all %>% asterisk(p)
+
+# get significant signs for graph
+resp_sig_all <- test_resp_all$sign
+
+
+test_gross_all <- Gross_dom_all %>%
+   group_by(species_all) %>%
+   pairwise_t_test(
+     Grossphoto ~ Label,
+     paired = TRUE,
+     p.adjust.method = "bonferroni"
+   )
+# get significant signs for graph
+test_gross_all <- test_gross_all %>% asterisk(p)
+gross_sig_all <- test_gross_all$sign
+
+ 
+test_calc_all <- Calc_dom_all %>%
+   group_by(species_all) %>%
+   pairwise_t_test(
+     Calcification ~ Label,
+     paired = TRUE,
+     p.adjust.method = "bonferroni"
+   )
+
+# get significant signs for graph
+test_calc_all <- test_calc_all %>% asterisk(p)
+calc_sig_all <- test_calc_all$sign
+
+```
+
+# stats for measured graphs
+
+```{r}
+# get table in with which we can directly compare e.g. change in expected net photo between Mdi_Mdi_Xen & Xen_Xen_Mdi
+stony_s <- dat_all %>%  filter(Category== "stony_dom_s") %>%
+  dplyr::select("species_all", "exp_obs_net_photo_perc", "exp_obs_respiration_perc", "exp_obs_gross_photo_perc", "exp_obs_calc_perc", "exp_obs_net_photo", "exp_obs_respiration", "exp_obs_gross_photo", "exp_obs_calc", "net_photo_h_AFDW", "respiration_h_AFDW", "gross_photo_h_AFDW", "Calc_umol_AFDW_mg", "fragment_ID", "Category") %>%
+  mutate(species = str_sub(species_all, 5, -1)) %>%
+  mutate(Cat = "Stony coral dominance")
+
+
+soft <- dat_all %>%  filter(Category== "soft_dom")%>%
+  dplyr::select("species_all", "exp_obs_net_photo_perc", "exp_obs_respiration_perc", "exp_obs_gross_photo_perc", "exp_obs_calc_perc","exp_obs_net_photo", "exp_obs_respiration", "exp_obs_gross_photo", "exp_obs_calc","net_photo_h_AFDW", "respiration_h_AFDW", "gross_photo_h_AFDW", "Calc_umol_AFDW_mg", "fragment_ID", "Category")%>%
+  mutate(species = case_when (species_all == "Xen_Xen_Mdi" ~ "Mdi_Xen",
+                              species_all == "Xen_Xen_Pru" ~ "Pru_Xen",
+                              species_all == "Sin_Sin_Mdi" ~ "Mdi_Sin",
+                              species_all == "Sin_Sin_Pru" ~ "Pru_Sin")) %>%
+  mutate(Cat = "Soft coral dominance")
+
+
+soft_all <- full_join(stony_s, soft)
+soft_all$species <- factor(soft_all$species, levels=c("Mdi_Xen","Pru_Xen", "Mdi_Sin", "Pru_Sin"))
+
+#macroalgae
+stony_m <- dat_all %>%  filter(Category== "stony_dom_m") %>%
+  dplyr::select("species_all", "exp_obs_net_photo_perc", "exp_obs_respiration_perc", "exp_obs_gross_photo_perc", "exp_obs_calc_perc","exp_obs_net_photo", "exp_obs_respiration", "exp_obs_gross_photo", "exp_obs_calc", "net_photo_h_AFDW", "respiration_h_AFDW", "gross_photo_h_AFDW", "Calc_umol_AFDW_mg", "fragment_ID", "Category") %>%
+  mutate(species = str_sub(species_all, 5, -1)) %>%
+  mutate(Cat = "Stony coral dominance")
+
+
+mac <- dat_all %>%  filter(Category== "mac_dom")%>%
+  dplyr::select("species_all", "exp_obs_net_photo_perc", "exp_obs_respiration_perc", "exp_obs_gross_photo_perc", "exp_obs_calc_perc","exp_obs_net_photo", "exp_obs_respiration", "exp_obs_gross_photo", "exp_obs_calc", "net_photo_h_AFDW", "respiration_h_AFDW", "gross_photo_h_AFDW", "Calc_umol_AFDW_mg", "fragment_ID", "Category")%>%
+  mutate(species = case_when (species_all == "Cau_Cau_Mdi" ~ "Mdi_Cau",
+                              species_all == "Cau_Cau_Pru" ~ "Pru_Cau",
+                              species_all == "Pey_Pey_Mdi" ~ "Mdi_Pey",
+                              species_all == "Pey_Pey_Pru" ~ "Pru_Pey")) %>%
+  mutate(Cat = "Macroalgae dominance")
+
+
+mac_all <- full_join(stony_m, mac)
+mac_all$species <- factor(mac_all$species, levels=c("Mdi_Cau", "Pru_Cau", "Mdi_Pey", "Pru_Pey" ))
+
+# mac and soft together
+dominance <- full_join(soft_all, mac_all)
+
+dominance$species <- factor(dominance$species, levels=c("Mdi_Xen","Pru_Xen", "Mdi_Sin", "Pru_Sin","Mdi_Cau", "Pru_Cau", "Mdi_Pey", "Pru_Pey" ))
+
+dominance$Cat <- factor(dominance$Cat, levels = c("Stony coral dominance", "Soft coral dominance", "Macroalgae dominance"))
+```
+
+
+```{r}
+ ################ soft coral##########################
+ soft_dominance <- dominance %>% filter(Cat!= "Macroalgae dominance") %>% 
+   filter(species != "Mdi_Cau") %>% 
+   filter(species != "Mdi_Pey") %>% 
+   filter(species != "Pru_Cau") %>% 
+   filter(species != "Pru_Pey") 
+ 
+ 
+ # apply factor again otherwise glht() crashes
+ # assign levels here so significant letters align with graph later
+ soft_dominance$species_all <- factor(soft_dominance$species_all, levels= c("Mdi_Mdi_Xen","Xen_Xen_Mdi","Pru_Pru_Xen", "Xen_Xen_Pru", "Mdi_Mdi_Sin", "Sin_Sin_Mdi", "Pru_Pru_Sin","Sin_Sin_Pru"))
+ 
+ soft_dominance$species <- factor(soft_dominance$species, levels= c("Mdi_Xen","Pru_Xen", "Mdi_Sin","Pru_Sin"))
+ #check requirements
+ # Preconditions check normality of differences in paired t test. Shapiro for all good
+ # Homogenity of variance is not important for paired t test 
+ #  Does the differences of the pairs follow a normal distribution? P >0.05
+ 
+ #test if data is normally distributed
+ #-------------------- Net-----------------------------
+ # Test Requirments
+ # soft coral
+ 
+ ## Net
+ dif_net_soft<- with(soft_dominance, net_photo_h_AFDW[Cat == "Stony coral dominance"] - net_photo_h_AFDW[Cat == "Soft coral dominance"])
+ 
+ shapiro.test(dif_net_soft) # test
+ hist(dif_net_soft,xlab='Differences') # check graphically
+ qqnorm(dif_net_soft) 
+ qqline(dif_net_soft)
+ 
+ #  compare all stony dom to soft dom via an paired t.test
+ test_net_soft <- soft_dominance %>%
+    group_by(species) %>%
+    pairwise_t_test(
+      net_photo_h_AFDW ~ Cat,
+      paired = TRUE,
+      p.adjust.method = "bonferroni"
+    )
+ 
+ write.table(test_net_soft, "Graphs/Soft_Net_paired_ttest.csv", sep= ",")
+ 
+ # get significant signs for graph
+ net_sig_soft_measured <- test_net_soft$p.adj.signif
+ # get rid of ns and get max three stars for sig.
+ net_sig_soft_measured <- gsub("ns","", net_sig_soft_measured)
+                  
+ 
+ 
+ ## Resp
+ dif_resp_soft<- with(soft_dominance, respiration_h_AFDW[Cat == "Stony coral dominance"] - respiration_h_AFDW[Cat == "Soft coral dominance"])
+ 
+ shapiro.test(dif_resp_soft) # test
+ hist(dif_resp_soft,xlab='Differences') # check graphically
+ qqnorm(dif_resp_soft) 
+ qqline(dif_resp_soft)
+ 
+ #  compare all stony dom to soft dom via an paired t.test
+ test_resp_soft <- soft_dominance %>%
+    group_by(species) %>%
+    pairwise_t_test(
+      respiration_h_AFDW ~ Cat,
+      paired = TRUE,
+      p.adjust.method = "bonferroni"
+    )
+ 
+ write.table(test_resp_soft, "Graphs/Soft_Resp_paired_ttest.csv", sep= ",")
+ 
+ # get significant signs for graph
+ resp_sig_soft_measured <- test_resp_soft$p.adj.signif
+ # get rid of ns
+ resp_sig_soft_measured <- gsub("ns","",resp_sig_soft_measured)
+ 
+ ## Gross
+ dif_gross_soft<- with(soft_dominance, gross_photo_h_AFDW[Cat == "Stony coral dominance"] - gross_photo_h_AFDW[Cat == "Soft coral dominance"])
+ 
+ shapiro.test(dif_gross_soft) # test
+ hist(dif_gross_soft,xlab='Differences') # check graphically
+ qqnorm(dif_gross_soft) 
+ qqline(dif_gross_soft)
+ 
+ #  compare all stony dom to soft dom via an paired t.test
+ test_gross_soft <- soft_dominance %>%
+    group_by(species) %>%
+    pairwise_t_test(
+      gross_photo_h_AFDW ~ Cat,
+      paired = TRUE,
+      p.adjust.method = "bonferroni"
+    )
+ 
+ write.table(test_gross_soft, "Graphs/Soft_Gross_paired_ttest.csv", sep= ",")
+ 
+ # get significant signs for graph
+ gross_sig_soft_measured <- test_gross_soft$p.adj.signif
+ # get rid of ns
+ gross_sig_soft_measured <- gsub("ns","",gross_sig_soft_measured)
+ 
+ 
+ ##Clac
+ dif_calc_soft<- with(soft_dominance, Calc_umol_AFDW_mg[Cat == "Stony coral dominance"] - Calc_umol_AFDW_mg[Cat == "Soft coral dominance"])
+ 
+ shapiro.test(dif_calc_soft) # test
+ hist(dif_calc_soft,xlab='Differences') # check graphically
+ qqnorm(dif_calc_soft) 
+ qqline(dif_calc_soft)
+ 
+ #  compare all stony dom to soft dom via an paired t.test
+ test_calc_soft <- soft_dominance %>%
+    group_by(species) %>%
+    pairwise_t_test(
+      Calc_umol_AFDW_mg ~ Cat,
+      paired = TRUE,
+      p.adjust.method = "bonferroni"
+    )
+ 
+ write.table(test_calc_soft, "Graphs/Soft_Calc_paired_ttest.csv", sep= ",")
+ 
+ # get significant signs for graph
+ calc_sig_soft_measured <- test_calc_soft$p.adj.signif
+ # get rid of ns
+ calc_sig_soft_measured <- gsub("ns","",calc_sig_soft_measured)
+ 
+ ################### macroalgae#####################
+ macro_dominance <- dominance %>% filter(Cat!= "Soft Coral dominance") %>% 
+   filter(species != "Mdi_Xen") %>% 
+   filter(species != "Mdi_Sin") %>% 
+   filter(species != "Pru_Xen") %>% 
+   filter(species != "Pru_Sin") 
+ 
+ 
+ # apply factor again otherwise glht() crashes
+ # assign levels here so significant letters align with graph later
+ macro_dominance$species_all <- factor(macro_dominance$species_all, levels= c("Mdi_Mdi_Cau","Cau_Caun_Mdi","Pru_Pru_Cau", "Cau_Cau_Pru", "Mdi_Mdi_Pey", "Pey_Pey_Mdi", "Pru_Pru_Pey","Pey_Pey_Pru"))
+ 
+ macro_dominance$species <- factor(macro_dominance$species, levels= c("Mdi_Cau","Pru_Cau", "Mdi_Pey","Pru_Pey"))
+ #check requirements
+ # Preconditions check normality of differences in paired t test.
+ # Homogenity of variance is not important for paired t test 
+ #  Does the differences of the pairs follow a normal distribution? P >0.05
+ 
+ #test if data is normally distributed
+ #-------------------- Net-----------------------------
+ # Test Requirments
+ # macro coral
+ 
+ ## Net
+ dif_net_macro<- with(macro_dominance, net_photo_h_AFDW[Cat == "Stony coral dominance"] - net_photo_h_AFDW[Cat == "Macroalgae dominance"])
+ 
+ shapiro.test(dif_net_macro) # test
+ hist(dif_net_macro,xlab='Differences') # check graphically
+ qqnorm(dif_net_macro) 
+ qqline(dif_net_macro)
+ 
+ #  compare all stony dom to macro dom via an paired t.test
+ test_net_macro <- macro_dominance %>%
+    group_by(species) %>%
+    pairwise_t_test(
+      net_photo_h_AFDW ~ Cat,
+      paired = TRUE,
+      p.adjust.method = "bonferroni"
+    )
+ 
+ write.table(test_net_macro, "Graphs/Macro_Net_paired_ttest.csv", sep= ",")
+ 
+ # get significant signs for graph
+ net_sig_macro_measured <- test_net_macro$p.adj.signif
+ # get rid of ns
+ net_sig_macro_measured <- gsub("ns","",net_sig_macro_measured)
+ 
+ ## Resp
+ dif_resp_macro<- with(macro_dominance, respiration_h_AFDW[Cat == "Stony coral dominance"] - respiration_h_AFDW[Cat == "Macroalgae dominance"])
+ 
+ shapiro.test(dif_resp_macro) # test
+ hist(dif_resp_macro,xlab='Differences') # check graphically
+ qqnorm(dif_resp_macro) 
+ qqline(dif_resp_macro)
+ 
+ #  compare all stony dom to macro dom via an paired t.test
+ test_resp_macro <- macro_dominance %>%
+    group_by(species) %>%
+    pairwise_t_test(
+      respiration_h_AFDW ~ Cat,
+      paired = TRUE,
+      p.adjust.method = "bonferroni"
+    )
+ 
+ write.table(test_resp_macro, "Graphs/Macro_Resp_paired_ttest.csv", sep= ",")
+ 
+ # get significant signs for graph
+ resp_sig_macro_measured <- test_resp_macro$p.adj.signif
+ # get rid of ns
+ resp_sig_macro_measured <- gsub("ns","",resp_sig_macro_measured)
+ 
+ ## Gross
+ dif_gross_macro<- with(macro_dominance, gross_photo_h_AFDW[Cat == "Stony coral dominance"] - gross_photo_h_AFDW[Cat == "Macroalgae dominance"])
+ 
+ shapiro.test(dif_gross_macro) # test
+ hist(dif_gross_macro,xlab='Differences') # check graphically
+ qqnorm(dif_gross_macro) 
+ qqline(dif_gross_macro)
+ 
+ #  compare all stony dom to macro dom via an paired t.test
+ test_gross_macro <- macro_dominance %>%
+    group_by(species) %>%
+    pairwise_t_test(
+      gross_photo_h_AFDW ~ Cat,
+      paired = TRUE,
+      p.adjust.method = "bonferroni"
+    )
+ 
+ write.table(test_gross_macro, "Graphs/Macro_Gross_paired_ttest.csv", sep= ",")
+ 
+ # get significant signs for graph
+ gross_sig_macro_measured <- test_gross_macro$p.adj.signif
+ # get rid of ns
+ gross_sig_macro_measured <- gsub("ns","",gross_sig_macro_measured)
+ 
+ 
+ ##Clac
+ dif_calc_macro<- with(macro_dominance, Calc_umol_AFDW_mg[Cat == "Stony coral dominance"] - Calc_umol_AFDW_mg[Cat == "Macroalgae dominance"])
+ 
+ shapiro.test(dif_calc_macro) # test
+ hist(dif_calc_macro,xlab='Differences') # check graphically
+ qqnorm(dif_calc_macro) 
+ qqline(dif_calc_macro)
+ 
+ #  compare all stony dom to macro dom via an paired t.test
+ test_calc_macro <- macro_dominance %>%
+    group_by(species) %>%
+    pairwise_t_test(
+      Calc_umol_AFDW_mg ~ Cat,
+      paired = TRUE,
+      p.adjust.method = "bonferroni"
+    )
+ 
+ write.table(test_calc_macro, "Graphs/Macro_Calc_paired_ttest.csv", sep= ",")
+ 
+ # get significant signs for graph
+ calc_sig_macro_measured <- test_calc_macro$p.adj.signif
+
+ # get rid of ns
+ calc_sig_macro_measured <- gsub("ns","",calc_sig_macro_measured)
+
+```
+
+
+
+```{r}
+dominance$species_all <- factor(dominance$species_all, levels=c("Mdi_Mdi_Xen","Pru_Pru_Xen",  "Mdi_Mdi_Sin", "Pru_Pru_Sin", "Xen_Xen_Mdi","Xen_Xen_Pru","Sin_Sin_Mdi", "Sin_Sin_Pru","Mdi_Mdi_Cau","Pru_Pru_Cau","Mdi_Mdi_Pey","Pru_Pru_Pey","Cau_Cau_Mdi","Cau_Cau_Pru", "Pey_Pey_Mdi", "Pey_Pey_Pru"))
+
+dominance$Category <- factor(dominance$Category, levels = c("stony_dom_s", "soft_dom", "stony_dom_m", "mac_dom"))
+
+label_Cat = c("stony_dom_s" = "stony corals > soft corals", "soft_dom" = "stony corals < soft corals", "stony_dom_m" = "stony corals > macroalgae", "mac_dom" = "stony corlas < macroalgae")
+
+label_dom <- c("Mdi_Mdi_Xen" = "Mon & Xen","Pru_Pru_Xen" = "Por & Xen",  "Mdi_Mdi_Sin"= "Mon & Scl", "Pru_Pru_Sin" = "Por & Scl", "Xen_Xen_Mdi" = "Mon & Xen","Xen_Xen_Pru" = "Por & Xen","Sin_Sin_Mdi" = "Mon & Scl", "Sin_Sin_Pru" = "Por & Scl" ,"Mdi_Mdi_Cau" = "Mon & Cau","Pru_Pru_Cau" = "Por & Cau","Mdi_Mdi_Pey" = "Mon & Pey","Pru_Pru_Pey" = "Por & Pey","Cau_Cau_Mdi" = "Mon & Cau","Cau_Cau_Pru" = "Por & Cau", "Pey_Pey_Mdi" = "Mon & Pey", "Pey_Pey_Pru" = "Por & Pey")
+
+label_dom2 <- c("Mdi_Xen" = "Mon & Xen","Pru_Xen" = "Por & Xen",  "Mdi_Sin"= "Mon & Scl", "Pru_Sin" = "Por & Scl", "Mdi_Cau" = "Mon & Cau","Pru_Cau" = "Por & Cau","Mdi_Pey" = "Mon & Pey","Pru_Pey" = "Por & Pey")
+
+
+fill_color = c("magenta","darkorchid3", "olivedrab1","darkgreen" )
+
+all1 <-  ggplot(dominance, aes(x = species_all, y = exp_obs_net_photo_perc, fill= Category)) +
+  geom_boxplot(outlier.shape = NA, lwd=1) +
+  geom_point(position=position_jitterdodge(), size = 0.7)+
+#  geom_jitter(inherit.aes = TRUE, position=position_jitterdodge(dodge.width=0.2, jitter.width=0.2), size = 1) +
+  geom_hline(yintercept = 0, linetype = 2, color = "black") +
+  geom_vline(xintercept = c(4.5, 8.5, 12.5), linetype = "solid")+
+  ylab(expression(bold(atop("Net photosynthesis", paste("(% change from expected)"))))) +
+  scale_y_continuous(limits = c(-60, 42), breaks = seq(-60, 40, by = 20))+
+  scale_fill_manual(values= fill_color, labels= label_Cat)+
+  scale_x_discrete(labels = label_dom )+
+  annotate("text", x= c(1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16), y= 42, label = net_sig_all, size = 6)+
+  labs(color="")+
+  theme2+
+  guides(fill = guide_legend(nrow = 2))
+ 
+
+
+all2 <-  ggplot(dominance, aes(x = species_all, y = exp_obs_respiration_perc, fill= Category)) +
+   geom_boxplot(outlier.shape = NA, lwd=1) +
+  geom_point(position=position_jitterdodge(), size = 0.7)+
+#  geom_jitter(inherit.aes = TRUE, position=position_jitterdodge(dodge.width=0.2, jitter.width=0.2), size = 1) +
+  geom_hline(yintercept = 0, linetype = 2, color = "black") +
+  geom_vline(xintercept = c(4.5, 8.5, 12.5), linetype = "solid")+
+  ylab(expression(bold(atop("Respiration", paste("(% change from expected)"))))) +
+  scale_y_continuous(limits = c(-72, 172), breaks = seq(-50, 150, by = 50))+
+  scale_fill_manual(values= fill_color, labels= label_Cat)+
+  scale_x_discrete(labels = label_dom )+
+  #ylab("\nRespiration\n(% change from expected)") +
+   annotate("text", x= c(1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16), y= 172, label = resp_sig_all, size = 6)+
+#  annotate("text", x= c(2,6), y= 190, label = c("Shift to soft corals","Shift to macroalgae"))+
+  labs(color="")+
+  guides(fill = guide_legend(nrow = 2))+
+  theme2
+ 
+ 
+all3 <-  ggplot(dominance, aes(x = species_all, y = exp_obs_gross_photo_perc, fill= Category)) +
+  geom_boxplot(outlier.shape = NA, lwd=1) +
+  geom_point(position=position_jitterdodge(), size = 0.7)+
+#  geom_jitter(inherit.aes = TRUE, position=position_jitterdodge(dodge.width=0.2, jitter.width=0.2), size = 1) +
+  geom_hline(yintercept = 0, linetype = 2, color = "black") +
+  geom_vline(xintercept = c(4.5, 8.5, 12.5), linetype = "solid")+
+  ylab(expression(bold(atop("Gross photosynthesis", paste("(% change from expected)"))))) +
+  scale_y_continuous(limits = c(-60, 42), breaks = seq(-60, 40, by = 20))+
+  scale_fill_manual(values= fill_color, labels= label_Cat)+
+  scale_x_discrete(labels = label_dom )+
+  #ylab("\nGross photosynthesis\n(% change from expected)") +
+  annotate("text", x= c(1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16), y= 42, label = gross_sig_all, size = 6)+
+ # annotate("text", x= c(2,6), y= 45, label = c("Shift to soft corals","Shift to macroalgae"))+
+  #annotate("text", x= c(1,2,3,4), y= 37, label = gross_sig_s, size = 5)+
+  #annotate("text", x= c(5,6,7,8), y= 37, label = gross_sig_m, size = 5)+
+  labs(color="")+
+  guides(fill = guide_legend(nrow = 2))+
+  theme2
+  
+  
+all4 <-  ggplot(dominance, aes(x = species_all, y = exp_obs_calc_perc, fill= Category)) +
+  geom_boxplot(outlier.shape = NA, lwd=1) +
+  geom_point(position=position_jitterdodge(), size = 0.7)+
+#  geom_jitter(inherit.aes = TRUE, position=position_jitterdodge(dodge.width=0.2, jitter.width=0.2), size = 1) +
+  geom_hline(yintercept = 0, linetype = 2, color = "black") +
+  geom_vline(xintercept = c(4.5, 8.5, 12.5), linetype = "solid")+
+ ylab(expression(bold(atop("Calcification", paste("(% change from expected)"))))) +
+  scale_y_continuous(limits = c(-137, 182), breaks = seq(-100, 150, by = 50))+
+  scale_fill_manual(values= fill_color, labels= label_Cat)+
+  scale_x_discrete(labels = label_dom )+
+  # ylab("\nCalcification\n(% change from expected)") +
+  annotate("text", x= c(1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16), y= 182, label = calc_sig_all, size = 6)+
+ # annotate("text", x= c(2,6), y= 190, label = c("Shift to soft corals","Shift to macroalgae"))+
+ # annotate("text", x= c(1,2,3,4), y= 115, label = calc_sig_s, size = 5)+
+  #annotate("text", x= c(5,6,7,8), y= 115, label = calc_sig_m, size = 5)+
+  labs(color="")+
+  guides(fill = guide_legend(nrow = 2))+
+  theme
+  
+
+
+# Dominance shift graph with actual values
+all1_2 <- ggplot(dominance, aes(x = species, y = net_photo_h_AFDW, fill= Category)) +
+  geom_boxplot(outlier.shape = NA, lwd=1) +
+  geom_point(position=position_jitterdodge(), size = 0.7)+
+#  geom_jitter(inherit.aes = TRUE, position=position_jitterdodge(dodge.width=0.2, jitter.width=0.2), size = 1) +
+  geom_vline(xintercept = c(4.5), linetype = "solid")+
+  ylab(expression(bold(atop("Net photosynthesis", paste("(μg O"[2]," mg AFDW" ^-1," h" ^-1,")"))))) +
+  scale_y_continuous(limits = c(0, 20), breaks = seq(0, 20, by = 5))+
+  scale_fill_manual(values= fill_color, labels= label_Cat)+
+  scale_x_discrete(labels = label_dom2 )+
+ #annotate("text", x= c(2,6), y= 20.5, label = c("Shift to soft corals","Shift to macroalgae"))+
+  annotate("text", x= c(1,2,3,4), y= 20, label = net_sig_soft_measured, size = 6)+
+  annotate("text", x= c(5,6,7,8), y= 20, label = net_sig_macro_measured, size = 6)+
+  labs(color="")+
+  guides(fill = guide_legend(nrow = 2))+
+  theme2
+
+all2_2 <- ggplot(dominance, aes(x = species, y = respiration_h_AFDW, fill= Category)) +
+  geom_boxplot(outlier.shape = NA, lwd=1) +
+  geom_point(position=position_jitterdodge(), size = 0.7)+
+  geom_vline(xintercept = c(4.5), linetype = "solid")+
+#  geom_jitter(inherit.aes = TRUE, position=position_jitterdodge(dodge.width=0.2, jitter.width=0.2), size = 1) +
+ # geom_hline(yintercept = 0, linetype = 2, color = "black") +
+  ylab(expression(bold(atop("Respiration", paste("(μg O"[2]," mg AFDW" ^-1," h" ^-1,")"))))) +
+  scale_y_continuous(limits = c(0, 5), breaks = seq(0, 5, by = 1))+
+  scale_fill_manual(values= fill_color, labels= label_Cat)+
+  scale_x_discrete(labels = label_dom2 )+
+# annotate("text", x= c(2,6), y= 8, label = c("Shift to soft corals","Shift to macroalgae"))+
+ annotate("text", x= c(1,2,3,4), y= 5, label = resp_sig_soft_measured, size = 6)+
+  annotate("text", x= c(5,6,7,8), y= 5, label = resp_sig_macro_measured, size = 6)+
+  labs(color="")+
+  guides(fill = guide_legend(nrow = 2))+
+  theme2
+
+all3_2 <- ggplot(dominance, aes(x = species, y = gross_photo_h_AFDW, fill= Category)) +
+ geom_boxplot(outlier.shape = NA, lwd=1) +
+  geom_point(position=position_jitterdodge(), size = 0.7)+
+  geom_vline(xintercept = c(4.5), linetype = "solid")+
+#  geom_jitter(inherit.aes = TRUE, position=position_jitterdodge(dodge.width=0.2, jitter.width=0.2), size = 1) +
+ # geom_hline(yintercept = 0, linetype = 2, color = "black") +
+  ylab(expression(bold(atop("Gross photosynthesis", paste("(μg O"[2]," mg AFDW" ^-1," h" ^-1,")"))))) +
+  scale_y_continuous(limits = c(0, 20), breaks = seq(0, 20, by = 5))+
+  scale_fill_manual(values= fill_color, labels= label_Cat)+
+  scale_x_discrete(labels = label_dom2 )+
+#annotate("text", x= c(2,6), y= 23, label = c("Shift to soft corals","Shift to macroalgae"))+
+annotate("text", x= c(1,2,3,4), y= 20, label = gross_sig_soft_measured, size = 6)+
+  annotate("text", x= c(5,6,7,8), y= 20, label = gross_sig_macro_measured, size = 6)+
+  labs(color="")+
+  guides(fill = guide_legend(nrow = 2))+
+  theme2
+
+all4_2 <- ggplot(dominance, aes(x = species, y = Calc_umol_AFDW_mg, fill= Category)) +
+  geom_boxplot(outlier.shape = NA, lwd=1) +
+  geom_point(position=position_jitterdodge(), size = 0.7)+
+  geom_vline(xintercept = c(4.5), linetype = "solid")+
+#  geom_jitter(inherit.aes = TRUE, position=position_jitterdodge(dodge.width=0.2, jitter.width=0.2), size = 1) +
+ # geom_hline(yintercept = 0, linetype = 2, color = "black") +
+  ylab(expression(bold(atop("Calcification", paste("(μmol CaCO "[3]," mg AFDW" ^-1," h" ^-1,")"))))) +
+  scale_y_continuous(limits = c(-0.015, 0.12), breaks = seq(0, 0.12, by = 0.04))+
+  scale_fill_manual(values= fill_color, labels= label_Cat)+
+  scale_x_discrete(labels = label_dom2 )+
+# annotate("text", x= c(2,6), y= 0.15, label = c("Shift to soft corals","Shift to macroalgae"))+
+annotate("text", x= c(1,2,3,4), y= 0.12, label = calc_sig_soft_measured, size = 6)+
+  annotate("text", x= c(5,6,7,8), y= 0.12, label = calc_sig_macro_measured, size = 6)+
+  labs(color="")+
+  guides(fill = guide_legend(nrow = 2))+
+  theme
+   
+   #arrange all plots together
+arranged_all <-
+   all1_2 + all1 +  all2_2 + all2 +  all3_2 + all3 + all4_2 + all4+
+          plot_layout( ncol = 2, nrow =4, guides = "collect") +
+      plot_annotation(tag_levels = list(c("a)", "e)", "b)", "f)", "c)", "g)", "d)", "h)"))) &
+          theme(plot.tag = element_text(size = 15, face="bold"),
+                plot.tag.position = c(0.01,0.99),
+                plot.title= element_blank(),
+                legend.position = "bottom",
+                legend.title = element_blank())
+          
+
+ggsave("Graphs/Dom_TwoNext_all.png", width=13, height= 13.5, limitsize=FALSE, dpi= 700, arranged_all)
+```
+

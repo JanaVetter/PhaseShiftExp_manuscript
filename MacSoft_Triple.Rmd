@@ -1,0 +1,681 @@
+# Load packages
+```{r include=FALSE}
+library(tidyverse)
+library(lubridate)
+library(ggpubr)
+library(rstatix)
+library(patchwork)
+library(multcompView) # to generate compact letter display
+library(car)
+```
+
+
+# Load Data
+```{r include=FALSE}
+dat_all <- read_csv(file = "Data/ExpectedValues_percombination.csv")%>%
+          dplyr::select(-...1)
+
+# get column with species in incubation (without fragment ID)
+dat_all$species_all <- dat_all$fragment_ID %>%  gsub("A1", "",.) %>% gsub("A2", "",.) %>% gsub("A3", "",.)%>% gsub("A4", "",.)%>% gsub("B1", "", .) %>% gsub("B2", "", .) %>% gsub("B3", "", .)%>% gsub("B4", "",.)%>% gsub("C1", "", .) %>% gsub("C2", "", .) %>% gsub("C3", "", .) %>% gsub("C4", "",.) %>% gsub("[[:digit:]]+", "", .)
+```
+
+
+# calculate difference between observed and expected values and normalize to % (called relative difference or realtive error)
+```{r}
+# ((100/ exp)* net_obs) -100, rewritten it is ((net_obs/exp)*100)-100, is the same as ((net_obs/exp)-1)*100
+
+dat_all$exp_obs_net_photo <- with(dat_all, dat_all$net_photo_h_AFDW - dat_all$exp_net_AFDW)
+dat_all$exp_obs_net_photo_perc <- with(dat_all, ((100 / dat_all$exp_net_AFDW) * dat_all$net_photo_h_AFDW)-100)
+dat_all$exp_obs_net_photo_perc <- round(dat_all$exp_obs_net_photo_perc, 5)
+
+dat_all$exp_obs_gross_photo <- with(dat_all, dat_all$gross_photo_h_AFDW - dat_all$exp_gross_AFDW)
+dat_all$exp_obs_gross_photo_perc <- with(dat_all, ((100 / dat_all$exp_gross_AFDW) * dat_all$gross_photo_h_AFDW)-100)
+dat_all$exp_obs_gross_photo_perc <- round(dat_all$exp_obs_gross_photo_perc, 5)
+
+dat_all$exp_obs_respiration <- with(dat_all, dat_all$respiration_h_AFDW - dat_all$exp_resp_AFDW)
+dat_all$exp_obs_respiration_perc <- with(dat_all, ((100 / dat_all$exp_resp_AFDW) * dat_all$respiration_h_AFDW)-100)
+dat_all$exp_obs_respiration_perc <- round(dat_all$exp_obs_respiration_perc, 5)
+
+dat_all$exp_obs_calc <- with(dat_all, dat_all$Calc_umol_AFDW_mg - dat_all$exp_calc_AFDW)
+dat_all$exp_obs_calc_perc <- with(dat_all, ((100 / dat_all$exp_calc_AFDW) * dat_all$Calc_umol_AFDW_mg)-100)
+dat_all$exp_obs_calc_perc <- round(dat_all$exp_obs_calc_perc, 5)
+
+```
+
+-------# Outlier exclusion Mac_Soft
+```{r}
+dat_all <- dat_all %>% 
+mutate(Calc_umol_h_con=ifelse(fragment_ID=="XenA2_Cau2A2" & day == 14.0, NA, Calc_umol_h_con),
+Calc_umol_AFDW_mg=ifelse(fragment_ID=="XenA2_Cau2A2" & day == 14.0, NA, Calc_umol_AFDW_mg),
+TA_umolL=ifelse(fragment_ID=="XenA2_Cau2A2" & day == 14.0, NA, TA_umolL), # macsoft
+exp_obs_calc_perc= ifelse(fragment_ID=="XenA2_Cau2A2" & day == 14.0, NA, exp_obs_calc_perc),
+
+Calc_umol_h_con=ifelse(fragment_ID=="XenA3_Cau2A4" & day == 14.0, NA, Calc_umol_h_con),
+Calc_umol_AFDW_mg=ifelse(fragment_ID=="XenA3_Cau2A4" & day == 14.0, NA, Calc_umol_AFDW_mg),
+TA_umolL=ifelse(fragment_ID=="XenA3_Cau2A4" & day == 14.0, NA, TA_umolL), # macsoft
+exp_obs_calc_perc= ifelse(fragment_ID=="XenA3_Cau2A4" & day == 14.0, NA, exp_obs_calc_perc),
+
+Calc_umol_h_con=ifelse(fragment_ID=="XenA1_Cau2A1" & day == 14.0, NA, Calc_umol_h_con),
+Calc_umol_AFDW_mg=ifelse(fragment_ID=="XenA1_Cau2A1" & day == 14.0, NA, Calc_umol_AFDW_mg),
+TA_umolL=ifelse(fragment_ID=="XenA1_Cau2A1" & day == 14.0, NA, TA_umolL), # macsoft
+exp_obs_calc_perc= ifelse(fragment_ID=="XenA1_Cau2A1" & day == 14.0, NA, exp_obs_calc_perc),
+
+Calc_umol_h_con=ifelse(fragment_ID=="XenB3_PeyB3" & day == 7.0, NA, Calc_umol_h_con),
+Calc_umol_AFDW_mg=ifelse(fragment_ID=="XenB3_PeyB3" & day == 7.0, NA, Calc_umol_AFDW_mg),
+TA_umolL=ifelse(fragment_ID=="XenB3_PeyB3" & day == 7.0, NA, TA_umolL), # macsoft
+exp_obs_calc_perc= ifelse(fragment_ID=="XenB3_PeyB3" & day == 7.0, NA, exp_obs_calc_perc),
+
+Calc_umol_h_con=ifelse(fragment_ID=="SinC1_CauC1" & day == 6.0, NA, Calc_umol_h_con),
+Calc_umol_AFDW_mg=ifelse(fragment_ID=="SinC1_CauC1" & day == 6.0, NA, Calc_umol_AFDW_mg),
+TA_umolL=ifelse(fragment_ID=="SinC1_CauC1" & day == 6.0, NA, TA_umolL), # macsoft
+exp_obs_calc_perc= ifelse(fragment_ID=="SinC1_CauC1" & day == 6.0, NA, exp_obs_calc_perc),
+
+respiration_h_AFDW=ifelse(fragment_ID=="XenA2_PeyA2" & day == 8.0, NA, respiration_h_AFDW),
+exp_obs_respiration_perc=ifelse(fragment_ID=="XenA2_PeyA2" & day == 8.0, NA, exp_obs_respiration_perc),
+gross_photo_h_AFDW=ifelse(fragment_ID=="XenA2_PeyA2" & day == 8.0, NA, gross_photo_h_AFDW),
+exp_obs_gross_photo_perc=ifelse(fragment_ID=="XenA2_PeyA2" & day == 8.0, NA, exp_obs_gross_photo_perc), # macsoft
+
+respiration_h_AFDW=ifelse(fragment_ID=="XenA1_PeyA1" & day == 8.0, NA, respiration_h_AFDW),
+exp_obs_respiration_perc=ifelse(fragment_ID=="XenA1_PeyA1" & day == 8.0, NA, exp_obs_respiration_perc),
+gross_photo_h_AFDW=ifelse(fragment_ID=="XenA1_PeyA1" & day == 8.0, NA, gross_photo_h_AFDW),
+exp_obs_gross_photo_perc=ifelse(fragment_ID=="XenA1_PeyA1" & day == 8.0, NA, exp_obs_gross_photo_perc)) # macsoft
+
+
+```
+
+-------# Outlier exclusion Triple
+```{r}
+dat_all <- dat_all %>% 
+mutate(Calc_umol_h_con=ifelse(fragment_ID=="SinB2_PeyB2_PruB2" & day == 33.0, NA, Calc_umol_h_con),
+Calc_umol_AFDW_mg=ifelse(fragment_ID=="SinB2_PeyB2_PruB2" & day == 33.0, NA, Calc_umol_AFDW_mg),
+TA_umolL=ifelse(fragment_ID=="SinB2_PeyB2_PruB2" & day == 33.0, NA, TA_umolL),
+exp_obs_calc_perc= ifelse(fragment_ID=="SinB2_PeyB2_PruB2" & day == 33.0, NA, exp_obs_calc_perc))#triple
+```
+
+# Preparation plots
+```{r}
+MS_triple <- dat_all %>%  filter(Category == "mac_soft" | Category == "triple")
+
+MS_triple$species_all <- factor(MS_triple$species_all,levels= c( "Xen_Pey_Mdi", "Xen_Pey_Pru", "Xen_Pey", "Sin_Pey_Mdi", "Sin_Pey_Pru","Sin_Pey", "Xen_Cau_Mdi", "Xen_Cau_Pru","Xen_Cau", "Sin_Cau_Mdi", "Sin_Cau_Pru","Sin_Cau"))
+
+#MS_triple$species_all <- factor(MS_triple$species_all,levels= c( "Sin_Pey_Mdi", "Xen_Pey_Mdi", "Sin_Cau_Mdi", "Xen_Cau_Mdi", "Sin_Pey_Pru", "Xen_Pey_Pru",  "Sin_Cau_Pru", "Xen_Cau_Pru", "Sin_Pey", "Xen_Pey", "Sin_Cau", "Xen_Cau"))
+
+MS_triple$Category <- factor(MS_triple$Category,levels= c( "triple", "mac_soft"))
+
+# Theme for all ggplots
+ theme2 <- theme_classic() +
+          theme(legend.position = "bottom",
+         legend.text = element_text(size = 15),
+          plot.margin = unit(c(1,0.2,0.2,1), "cm"),
+          axis.text.x = element_blank(),
+          axis.title.x=element_blank(),
+          axis.text.y = element_text(size = 13, vjust = 0.5, color = "black"),
+          axis.title.y =element_text(hjust = 0.5, size=13,face="bold",margin=margin(0,12,0,0)))
+
+ theme <- theme_classic() +
+          theme(legend.position = "bottom",
+         legend.text = element_text(size = 15),
+          plot.margin = unit(c(1,0.2,0.2,1), "cm"),
+          axis.text.x = element_text(size = 13, color = "black", face= "italic", angle = 45, hjust= 1),
+          axis.title.x=element_blank(),
+          axis.text.y = element_text(size = 13, vjust = 0.5, color = "black"),
+          axis.title.y =element_text(hjust = 0.5, size=13,face="bold",margin=margin(0,12,0,0)))
+
+
+fill_color = c("#FFFF99","#FF9933")
+
+label <- c("Sin_Pey_Mdi" = "Pey & Scl & Mon","Xen_Pey_Mdi" = "Pey & Xen & Mon",  "Sin_Cau_Mdi"= "Cau & Scl & Mon", "Xen_Cau_Mdi" = "Cau & Xen & Mon", "Sin_Pey_Pru" = "Pey & Scl & Por","Xen_Pey_Pru" = "Pey & Xen & Por", "Sin_Cau_Pru" = "Cau & Scl & Por" ,"Xen_Cau_Pru" = "Cau & Xen & Por", "Sin_Pey" = "Pey & Scl","Xen_Pey" = "Pey & Xen","Sin_Cau" = "Cau & Scl ","Xen_Cau" = "Cau & Xen")
+
+label_Cat = c("triple" = "macroalgae & soft coral & stony coral", "mac_soft" = "macroalgae & soft coral")
+```
+
+
+
+
+# stats for measured graphs (anova between e.g. Mdi_Sin_Pey, Pru_Sin_Pey, Sin_Pey)
+---------- One way ANOVA between the three groups with fragment ID as random factor ----------
+
+#preparation dataframes
+```{r}
+Sin_Pey <- MS_triple %>%  dplyr::filter(species_all == "Sin_Pey_Mdi" | species_all == "Sin_Pey_Pru" | species_all == "Sin_Pey")
+Sin_Pey$species_all <- factor(Sin_Pey$species_all,levels= c( "Sin_Pey_Mdi", "Sin_Pey_Pru","Sin_Pey"))
+
+Sin_Cau <- MS_triple %>%  dplyr::filter(species_all == "Sin_Cau_Mdi" | species_all == "Sin_Cau_Pru" | species_all == "Sin_Cau")
+Sin_Cau$species_all <- factor(Sin_Cau$species_all,levels= c("Sin_Cau_Mdi", "Sin_Cau_Pru","Sin_Cau"))
+
+Xen_Pey <- MS_triple %>%  dplyr::filter(species_all == "Xen_Pey_Mdi" | species_all == "Xen_Pey_Pru" | species_all == "Xen_Pey")
+Xen_Pey$species_all <- factor(Xen_Pey$species_all,levels= c("Xen_Pey_Mdi", "Xen_Pey_Pru", "Xen_Pey"))
+
+Xen_Cau <- MS_triple %>%  dplyr::filter(species_all == "Xen_Cau_Mdi" | species_all == "Xen_Cau_Pru" | species_all == "Xen_Cau")
+Xen_Cau$species_all <- factor(Xen_Cau$species_all,levels= c("Xen_Cau_Mdi", "Xen_Cau_Pru","Xen_Cau"))
+
+```
+
+
+```{r}
+# Function significant letters
+# analysis net photosynthesis
+mod_n1 <- aov(net_photo_h_AFDW ~ species_all, data=Sin_Pey)
+summary(mod_n1)
+Tuk_n1 <- TukeyHSD(mod_n1)
+
+cld_n1 <- multcompLetters4(mod_n1, Tuk_n1)
+cld_n1_letters <- cld_n1$species_all$Letters
+cld_n1_letters <- cld_n1_letters[order(factor(names(cld_n1_letters), levels=c("Sin_Pey_Mdi", "Sin_Pey_Pru","Sin_Pey")))] #correct order
+
+mod_n2 <- aov(net_photo_h_AFDW ~ species_all, data=Sin_Cau)
+summary(mod_n2)
+Tuk_n2 <- TukeyHSD(mod_n2)
+
+cld_n2 <- multcompLetters4(mod_n2, Tuk_n2)
+cld_n2_letters <- cld_n2$species_all$Letters
+cld_n2_letters <- cld_n2_letters[order(factor(names(cld_n2_letters), levels=c("Sin_Cau_Mdi", "Sin_Cau_Pru","Sin_Cau")))]
+
+mod_n3 <- aov(net_photo_h_AFDW ~ species_all, data=Xen_Pey)
+summary(mod_n3)
+Tuk_n3 <- TukeyHSD(mod_n3)
+
+cld_n3 <- multcompLetters4(mod_n3, Tuk_n3)
+cld_n3_letters <- cld_n3$species_all$Letters
+cld_n3_letters <- cld_n3_letters[order(factor(names(cld_n3_letters), levels=c("Xen_Pey_Mdi", "Xen_Pey_Pru", "Xen_Pey")))]
+
+mod_n4 <- aov(net_photo_h_AFDW ~ species_all, data=Xen_Cau)
+summary(mod_n4)
+Tuk_n4 <- TukeyHSD(mod_n4)
+
+cld_n4 <- multcompLetters4(mod_n4, Tuk_n4)
+cld_n4_letters <- cld_n4$species_all$Letters
+cld_n4_letters <- cld_n4_letters[order(factor(names(cld_n4_letters), levels=c("Xen_Cau_Mdi", "Xen_Cau_Pru","Xen_Cau")))]
+
+# combine letters from net photo (change order according to correct order in graph, 3142 is corect)
+cld_n_letters <- c(cld_n3_letters,cld_n1_letters, cld_n4_letters,cld_n2_letters)
+
+# analysis respiration
+mod_r1 <- aov(respiration_h_AFDW ~ species_all, data=Sin_Pey)
+summary(mod_r1)
+Tuk_r1 <- TukeyHSD(mod_r1)
+
+cld_r1 <- multcompLetters4(mod_r1, Tuk_r1)
+cld_r1_letters <- cld_r1$species_all$Letters
+cld_r1_letters <- cld_r1_letters[order(factor(names(cld_r1_letters), levels=c("Sin_Pey_Mdi", "Sin_Pey_Pru","Sin_Pey")))]
+
+mod_r2 <- aov(log(respiration_h_AFDW) ~ species_all, data=Sin_Cau) #log transformed
+summary(mod_r2)
+Tuk_r2 <- TukeyHSD(mod_r2)
+
+cld_r2 <- multcompLetters4(mod_r2, Tuk_r2)
+cld_r2_letters <- cld_r2$species_all$Letters
+cld_r2_letters <- cld_r2_letters[order(factor(names(cld_r2_letters), levels=c("Sin_Cau_Mdi", "Sin_Cau_Pru","Sin_Cau")))]
+
+mod_r3 <- aov(respiration_h_AFDW ~ species_all, data=Xen_Pey)
+summary(mod_r3)
+Tuk_r3 <- TukeyHSD(mod_r3)
+
+cld_r3 <- multcompLetters4(mod_r3, Tuk_r3)
+cld_r3_letters <- cld_r3$species_all$Letters
+cld_r3_letters <- cld_r3_letters[order(factor(names(cld_r3_letters), levels=c("Xen_Pey_Mdi", "Xen_Pey_Pru", "Xen_Pey")))]
+
+mod_r4 <- aov(respiration_h_AFDW ~ species_all, data=Xen_Cau)
+summary(mod_r4)
+Tuk_r4 <- TukeyHSD(mod_r4)
+
+cld_r4 <- multcompLetters4(mod_r4, Tuk_r4)
+cld_r4_letters <- cld_r4$species_all$Letters
+cld_r4_letters <- cld_r4_letters[order(factor(names(cld_r4_letters), levels=c("Xen_Cau_Mdi", "Xen_Cau_Pru","Xen_Cau")))]
+
+# combine letters from respiration
+cld_r_letters <- c(cld_r3_letters, cld_r1_letters, cld_r4_letters, cld_r2_letters)
+
+# analysis gross photosynthesis
+mod_g1 <- aov(gross_photo_h_AFDW ~ species_all, data=Sin_Pey)
+summary(mod_g1)
+Tuk_g1 <- TukeyHSD(mod_g1)
+
+cld_g1 <- multcompLetters4(mod_g1, Tuk_g1)
+cld_g1_letters <- cld_g1$species_all$Letters
+cld_g1_letters <- cld_g1_letters[order(factor(names(cld_g1_letters), levels=c("Sin_Pey_Mdi", "Sin_Pey_Pru","Sin_Pey")))]
+
+
+mod_g2 <- aov(log(gross_photo_h_AFDW) ~ species_all, data=Sin_Cau) #log transformed
+summary(mod_g2)
+Tuk_g2 <- TukeyHSD(mod_g2)
+
+cld_g2 <- multcompLetters4(mod_g2, Tuk_g2)
+cld_g2_letters <- cld_g2$species_all$Letters
+cld_g2_letters <- cld_g2_letters[order(factor(names(cld_g2_letters), levels=c("Sin_Cau_Mdi", "Sin_Cau_Pru","Sin_Cau")))]
+
+
+mod_g3 <- aov(log(gross_photo_h_AFDW) ~ species_all, data=Xen_Pey) #log transformed
+summary(mod_g3)
+Tuk_g3 <- TukeyHSD(mod_g3)
+
+cld_g3 <- multcompLetters4(mod_g3, Tuk_g3)
+cld_g3_letters <- cld_g3$species_all$Letters
+cld_g3_letters <- cld_g3_letters[order(factor(names(cld_g3_letters), levels=c("Xen_Pey_Mdi", "Xen_Pey_Pru", "Xen_Pey")))]
+
+mod_g4 <- aov(gross_photo_h_AFDW ~ species_all, data=Xen_Cau)
+summary(mod_g4)
+Tuk_g4 <- TukeyHSD(mod_g4)
+
+cld_g4 <- multcompLetters4(mod_g4, Tuk_g4)
+cld_g4_letters <- cld_g4$species_all$Letters
+cld_g4_letters <- cld_g4_letters[order(factor(names(cld_g4_letters), levels=c("Xen_Cau_Mdi", "Xen_Cau_Pru","Xen_Cau")))]
+
+# combine letters from gross photo
+cld_g_letters <- c(cld_g3_letters, cld_g1_letters, cld_g4_letters, cld_g2_letters)
+```
+
+```{r}
+#check model assumptions by checking residuals
+
+#Net photosynthesis -> looks graphically fine, even though levene is sometimes sig.
+
+# homogenity of variance
+plot(mod_n1,1)
+leveneTest(residuals(mod_n1)~Sin_Pey$species_all)
+
+plot(mod_n2,1)
+leveneTest(residuals(mod_n2)~Sin_Cau$species_all)
+
+plot(mod_n3,1)
+#leveneTest(residuals(mod_n3)~Xen_Pey$species_all)
+
+plot(mod_n4,1)
+leveneTest(residuals(mod_n4)~Xen_Cau$species_all)
+
+#normality assumption
+plot(mod_n1,2)
+shapiro.test(resid(mod_n1))
+
+plot(mod_n2,2)
+shapiro.test(resid(mod_n2))
+
+plot(mod_n3,2)
+shapiro.test(resid(mod_n3))
+
+plot(mod_n4,2)
+shapiro.test(resid(mod_n4))
+
+
+# respiration -> mod_r2 log transformed
+# homogenity of variance
+plot(mod_r1,1)
+leveneTest(residuals(mod_r1)~Sin_Pey$species_all)
+
+plot(mod_r2,1)
+leveneTest(residuals(mod_r2)~Sin_Cau$species_all)
+
+plot(mod_r3,1)
+#leveneTest(residuals(mod_r3)~Xen_Pey$species_all)
+
+plot(mod_r4,1)
+leveneTest(residuals(mod_r4)~Xen_Cau$species_all)
+
+#normality assumption
+plot(mod_r1,2)
+shapiro.test(resid(mod_r1))
+
+plot(mod_r2,2)
+shapiro.test(resid(mod_r2))
+
+plot(mod_r3,2)
+shapiro.test(resid(mod_r3))
+
+plot(mod_r4,2)
+shapiro.test(resid(mod_r4))
+
+# gross photosynthesis ->  mod_g2 and mod_g3 log transformed
+# homogenity of variance
+plot(mod_g1,1)
+leveneTest(residuals(mod_g1)~Sin_Pey$species_all)
+
+plot(mod_g2,1)
+leveneTest(residuals(mod_g2)~Sin_Cau$species_all)
+
+plot(mod_g3,1)
+leveneTest(gross_photo_h_AFDW ~ species_all, data = Xen_Pey)
+
+plot(mod_g4,1)
+leveneTest(residuals(mod_g4)~Xen_Cau$species_all)
+
+#normality assumption
+plot(mod_g1,2)
+shapiro.test(resid(mod_g1))
+
+plot(mod_g2,2)
+shapiro.test(resid(mod_g2))
+
+plot(mod_g3,2)
+shapiro.test(resid(mod_g3))
+
+plot(mod_g4,2)
+shapiro.test(resid(mod_g4))
+```
+
+
+
+```{r}
+# Dominance shift graph with actual values
+all1 <-
+  ggplot(MS_triple, aes(x = species_all, y = net_photo_h_AFDW, fill= Category)) +
+  geom_boxplot(outlier.shape = NA, lwd=1) +
+  geom_point(position=position_jitterdodge(), size = 0.7)+
+#  geom_jitter(inherit.aes = TRUE, position=position_jitterdodge(dodge.width=0.2, jitter.width=0.2), size = 1) +
+ # geom_vline(xintercept = c(4.5,8.5), linetype = "solid")+
+  geom_vline(xintercept = c(3.5,6.5,9.5), linetype = "solid")+
+  ylab(expression(bold(atop("Net photosynthesis", paste("(μg O"[2]," mg AFDW" ^-1," h" ^-1,")"))))) +
+  scale_y_continuous(limits = c(0, 18), breaks = seq(0, 15, by = 5))+
+  scale_fill_manual(values= fill_color, labels = label_Cat)+
+  scale_x_discrete(labels = label)+
+  labs(color="")+
+  annotate("text", x= c(1,2,3,4,5,6,7,8,9,10,11,12), y= 18, label = cld_n_letters)+
+  theme_classic() +
+  guides(fill = guide_legend(nrow = 1))+
+  theme2
+
+all2 <- ggplot(MS_triple, aes(x = species_all, y = respiration_h_AFDW, fill= Category)) +
+  geom_boxplot(outlier.shape = NA, lwd=1) +
+  geom_point(position=position_jitterdodge(), size = 0.7)+
+ # geom_vline(xintercept = c(4.5,8.5), linetype = "solid")+
+  geom_vline(xintercept = c(3.5,6.5,9.5), linetype = "solid")+
+#  geom_jitter(inherit.aes = TRUE, position=position_jitterdodge(dodge.width=0.2, jitter.width=0.2), size = 1) +
+ # geom_hline(yintercept = 0, linetype = 2, color = "black") +
+  ylab(expression(bold(atop("Respiration", paste("(μg O"[2]," mg AFDW" ^-1," h" ^-1,")"))))) +
+  scale_y_continuous(limits = c(0, 6), breaks = seq(0, 6, by = 2))+
+  scale_fill_manual(values= fill_color, labels = label_Cat)+
+  scale_x_discrete(labels = label)+
+  labs(color="")+
+  annotate("text", x= c(1,2,3,4,5,6,7,8,9,10,11,12), y= 6, label = cld_r_letters)+
+  theme_classic() +
+  guides(fill = guide_legend(nrow = 1))+
+  theme2
+
+all3 <- ggplot(MS_triple, aes(x = species_all, y = gross_photo_h_AFDW, fill= Category)) +
+ geom_boxplot(outlier.shape = NA, lwd=1) +
+  geom_point(position=position_jitterdodge(), size = 0.7)+
+ # geom_vline(xintercept = c(4.5,8.5), linetype = "solid")+
+  geom_vline(xintercept = c(3.5,6.5,9.5), linetype = "solid")+
+#  geom_jitter(inherit.aes = TRUE, position=position_jitterdodge(dodge.width=0.2, jitter.width=0.2), size = 1) +
+ # geom_hline(yintercept = 0, linetype = 2, color = "black") +
+  ylab(expression(bold(atop("Gross photosynthesis", paste("(μg O"[2]," mg AFDW" ^-1," h" ^-1,")"))))) +
+  scale_y_continuous(limits = c(0, 18), breaks = seq(0, 15, by = 5))+
+  scale_fill_manual(values= fill_color, labels = label_Cat)+
+  scale_x_discrete(labels = label)+
+  labs(color="")+
+  annotate("text", x= c(1,2,3,4,5,6,7,8,9,10,11,12), y= 18, label = cld_g_letters)+
+  theme_classic() +
+  guides(fill = guide_legend(nrow = 1))+
+  theme
+
+all4 <- ggplot(MS_triple, aes(x = species_all, y = Calc_umol_AFDW_mg, fill= Category)) +
+  geom_boxplot(outlier.shape = NA, lwd=1) +
+  geom_point(position=position_jitterdodge(), size = 0.7)+
+# geom_vline(xintercept = c(4.5,8.5), linetype = "solid")+
+  geom_vline(xintercept = c(3.5,6.5,9.5), linetype = "solid")+
+#  geom_jitter(inherit.aes = TRUE, position=position_jitterdodge(dodge.width=0.2, jitter.width=0.2), size = 1) +
+ # geom_hline(yintercept = 0, linetype = 2, color = "black") +
+  ylab(expression(bold(atop("Calcification", paste("(μmol CaCO "[3]," mg AFDW" ^-1," h" ^-1,")"))))) +
+  scale_fill_manual(values= fill_color, labels = label_Cat)+
+  scale_x_discrete(labels = label)+
+  labs(color="")+
+  theme_classic() +
+  guides(fill = guide_legend(nrow = 1))+
+  theme
+```
+
+
+# Stats graph from expected
+# preparation dataframe
+```{r}
+# Get dataframe with melted results
+
+# Netto photo
+Net_all <- MS_triple %>%  dplyr::select("species_all", "net_photo_h_AFDW") %>%
+        mutate(Label = as.factor("Net Photo")) %>%
+        dplyr::rename(Netphoto = net_photo_h_AFDW)
+
+ExpNet_all <- MS_triple %>%  dplyr::select("species_all", "exp_net_AFDW") %>%
+        mutate(Label = as.factor("ExpNet Photo")) %>%
+        dplyr::rename(Netphoto = exp_net_AFDW)
+
+Net_dom_all <- rbind(Net_all, ExpNet_all)
+rm(Net_all, ExpNet_all)
+
+# Gross photo
+Gross_all <- MS_triple %>%  dplyr::select("species_all", "gross_photo_h_AFDW") %>%
+        mutate(Label = as.factor("Gross Photo")) %>%
+        dplyr::rename(Grossphoto = gross_photo_h_AFDW)
+
+ExpGross_all <- MS_triple %>%  dplyr::select("species_all", "exp_gross_AFDW") %>%
+        mutate(Label = as.factor("ExpGross Photo")) %>%
+        dplyr::rename(Grossphoto = exp_gross_AFDW)
+
+Gross_dom_all <- rbind(Gross_all, ExpGross_all)
+rm(Gross_all, ExpGross_all)
+
+# Respiration
+Resp_all <- MS_triple %>%  dplyr::select("species_all", "respiration_h_AFDW") %>%
+        mutate(Label = as.factor("Resp")) %>%
+        dplyr::rename(Respiration = respiration_h_AFDW)
+
+ExpResp_all <- MS_triple %>%  dplyr::select("species_all", "exp_resp_AFDW") %>%
+        mutate(Label = as.factor("ExpResp")) %>%
+        dplyr::rename(Respiration = exp_resp_AFDW)
+
+Resp_dom_all <- rbind(Resp_all, ExpResp_all)
+rm(Resp_all, ExpResp_all)
+
+# Calcification
+Calc_all <- MS_triple %>%  dplyr::select("species_all", "Calc_umol_AFDW_mg") %>%
+        mutate(Label = as.factor("Calc")) %>%
+        dplyr::rename(Calcification = Calc_umol_AFDW_mg)
+
+ExpCalc_all <- MS_triple %>%  dplyr::select("species_all", "exp_calc_AFDW") %>%
+        mutate(Label = as.factor("ExpCalc")) %>%
+        dplyr::rename(Calcification = exp_calc_AFDW)
+
+Calc_dom_all <- rbind(Calc_all, ExpCalc_all)
+rm(Calc_all, ExpCalc_all)
+```
+
+```{r}
+# Function asterisk
+asterisk <- function(test, p) {test %>% 
+                            mutate(sign = case_when(p < 0.001 ~ "***",
+                                                    p < 0.01 & p > 0.001  ~ "**",
+                                                    p < 0.05 & p > 0.01 ~ "*",
+                                                    p > 0.05 ~ ""))
+  }
+  
+
+#check requirements
+# Preconditions check normality of differences in paired t test.
+# Homogenity of variance is not important for paired t test 
+#  Does the differences of the pairs follow a normal distribution? P >0.05
+
+#test if data is normally distributed
+# Net
+dif_net_all<- with(Net_dom_all, Netphoto[Label == "Net Photo"] - Netphoto[Label == "ExpNet Photo"])
+
+shapiro.test(dif_net_all) # test -> not good
+hist(dif_net_all,xlab='Differences') # check graphically
+qqnorm(dif_net_all) 
+qqline(dif_net_all)
+
+# Resp
+dif_resp_all <- with(Resp_dom_all, Respiration[Label == "Resp"] - Respiration[Label == "ExpResp"])
+
+shapiro.test(dif_resp_all) # test -> not good
+hist(dif_resp_all,xlab='Differences') # check graphically
+qqnorm(dif_resp_all) 
+qqline(dif_resp_all)
+
+
+# Gross
+dif_gross_all <- with(Gross_dom_all, Grossphoto[Label == "Gross Photo"] - Grossphoto[Label == "ExpGross Photo"])
+
+shapiro.test(dif_gross_all) # test -> not good
+hist(dif_gross_all,xlab='Differences') # check graphically
+qqnorm(dif_gross_all) 
+qqline(dif_gross_all)
+
+
+# Calc
+dif_calc_all <- with(Calc_dom_all, Calcification[Label == "Calc"] - Calcification[Label == "ExpCalc"])
+
+shapiro.test(dif_calc_all) # test -> good
+hist(dif_calc_all,xlab='Differences') # check graphically
+qqnorm(dif_calc_all) 
+qqline(dif_calc_all)
+
+
+#  compare all expected to observed via an paired wilcox rank test
+test_net_all <- Net_dom_all %>%
+   group_by(species_all) %>%
+   wilcox_test(
+     Netphoto ~ Label,
+     paired = TRUE,
+     p.adjust.method = "bonferroni"
+   )
+
+# get significant signs for graph
+test_net_all <- test_net_all %>% asterisk(p)
+net_sig_all <- test_net_all$sign
+
+
+test_resp_all <-Resp_dom_all %>%
+   group_by(species_all) %>%
+  wilcox_test(
+     Respiration ~ Label,
+     paired = TRUE,
+     p.adjust.method = "bonferroni"
+   )
+# get significant signs for graph
+test_resp_all <- test_resp_all %>% asterisk(p)
+resp_sig_all <- test_resp_all$sign
+
+test_gross_all <- Gross_dom_all %>%
+   group_by(species_all) %>%
+   wilcox_test(
+     Grossphoto ~ Label,
+     paired = TRUE,
+     p.adjust.method = "bonferroni"
+   )
+# get significant signs for graph
+test_gross_all <- test_gross_all %>% asterisk(p)
+gross_sig_all <- test_gross_all$sign
+ 
+test_calc_all <- Calc_dom_all %>%
+   group_by(species_all) %>%
+   pairwise_t_test(
+     Calcification ~ Label,
+     paired = TRUE,
+     p.adjust.method = "bonferroni"
+   )
+
+# get significant signs for graph
+calc_sig_all <- test_calc_all$p.adj.signif
+# get rid of ns
+ calc_sig_all<- gsub("ns","",calc_sig_all)
+ calc_sig_all<- gsub("\\*\\*\\*\\*","***",calc_sig_all)
+```
+
+
+```{r}
+a <- ggplot(MS_triple, aes(x = species_all, y = exp_obs_net_photo_perc, fill= Category)) +
+  geom_boxplot(outlier.shape = NA, lwd=1) +
+  geom_point(position=position_jitterdodge(), size = 0.7)+
+  geom_hline(yintercept = 0, linetype = 2, color = "black") +
+  #geom_vline(xintercept = c(4.5,8.5), linetype = "solid")+
+  geom_vline(xintercept = c(3.5,6.5,9.5), linetype = "solid")+
+  ylab(expression(bold(atop("Net photosynthesis", paste("(% change from expected)"))))) +
+  scale_y_continuous(limits = c(-72, 93), breaks = seq(-80, 80, by = 40))+
+  scale_fill_manual(values= fill_color, labels = label_Cat)+
+  scale_x_discrete(labels = label)+
+  annotate("text", x= c(1,2,3,4,5,6,7,8,9,10,11,12), y= 93, label = net_sig_all, size = 6)+
+  labs(color="")+
+  theme_classic() +
+  guides(fill = guide_legend(nrow = 1))+
+  theme2
+
+
+b <- ggplot(MS_triple, aes(x = species_all, y = exp_obs_respiration_perc, fill = Category)) +
+  geom_boxplot(outlier.shape = NA, lwd=1) +
+   geom_point(position=position_jitterdodge(), size = 0.7)+
+  geom_hline(yintercept = 0, linetype = 2, color = "black") +
+  # geom_vline(xintercept = c(4.5,8.5), linetype = "solid")+
+  geom_vline(xintercept = c(3.5,6.5,9.5), linetype = "solid")+
+  ylab(expression(bold(atop("Respiration", paste("(% change from expected)"))))) +
+  scale_y_continuous(limits = c(-112, 189), breaks = seq(-100, 150, by = 50))+
+  scale_fill_manual(values= fill_color, labels = label_Cat)+
+  scale_x_discrete(labels = label)+
+  annotate("text", x= c(1,2,3,4,5,6,7,8,9,10,11,12), y= 189, label = resp_sig_all, size = 6)+
+  labs(color="")+
+  theme_classic() +
+  guides(fill = guide_legend(nrow = 1))+
+  theme2
+ 
+ 
+c <- ggplot(MS_triple, aes(x = species_all, y = exp_obs_gross_photo_perc, fill = Category)) +
+  geom_boxplot(outlier.shape = NA, lwd=1) +
+  geom_point(position=position_jitterdodge(), size = 0.7)+
+  geom_hline(yintercept = 0, linetype = 2, color = "black") +
+  # geom_vline(xintercept = c(4.5,8.5), linetype = "solid")+
+  geom_vline(xintercept = c(3.5,6.5,9.5), linetype = "solid")+
+  ylab(expression(bold(atop("Gross photosynthesis", paste("(% change from expected)"))))) +
+  scale_y_continuous(limits = c(-72, 93), breaks = seq(-80, 80, by = 40))+
+  scale_fill_manual(values= fill_color, labels = label_Cat)+
+  scale_x_discrete(labels = label)+
+  annotate("text", x= c(1,2,3,4,5,6,7,8,9,10,11,12), y= 93, label = gross_sig_all, size = 6)+
+  labs(color="")+
+  theme_classic() +
+  guides(fill = guide_legend(nrow = 1))+
+  theme
+  
+  
+d <- ggplot(MS_triple, aes(x = species_all, y = exp_obs_calc_perc, fill = Category)) +
+  geom_boxplot(outlier.shape = NA, lwd=1) +
+ geom_point(position=position_jitterdodge(), size = 0.7)+
+  geom_hline(yintercept = 0, linetype = 2, color = "black") +
+  # geom_vline(xintercept = c(4.5,8.5), linetype = "solid")+
+  geom_vline(xintercept = c(3.5,6.5,9.5), linetype = "solid")+
+  ylab(expression(bold(atop("Calcification", paste("(% change from expected)"))))) +
+  scale_fill_manual(values= fill_color, labels = label_Cat)+
+  annotate("text", x= c(1,2,3,4,5,6,7,8,9,10,11,12), y= 200, label = calc_sig_all, size = 6)+
+  labs(color="")+
+  theme_classic() +
+  guides(fill = guide_legend(nrow = 1))+
+  theme
+   
+
+
+   #arrange all plots together
+arranged <-
+   all1 + a +  all2 + b +  all3 + c +
+          plot_layout( ncol = 2, nrow =3, guides = "collect") +
+      plot_annotation(tag_levels = list(c("a)","d)", "b)", "e)", "c)", "f)"))) &
+          theme(plot.tag = element_text(size = 16, face="bold"),
+                plot.tag.position = c(0.02,0.99),
+                plot.title= element_blank(),
+                legend.position = "bottom",
+                legend.title = element_blank() )
+
+
+ggsave("Graphs/MS_Triple.png", width=11, height= 11, limitsize=FALSE, dpi= 700, arranged)
+```
+
+```{r}
+#summary stats
+
+descriptive <- MS_triple %>%  group_by(species_all) %>%
+    summarise(
+      mean_net = round(mean(exp_obs_net_photo_perc),3),                                                   
+      sd_net = round(sd(exp_obs_net_photo_perc),3),
+      mean_resp = round(mean(exp_obs_respiration_perc),3),
+      sd_resp = round(sd(exp_obs_respiration_perc),3),
+      mean_gross = round(mean(exp_obs_gross_photo_perc),3),
+      sd_gross = round(sd(exp_obs_gross_photo_perc),3),
+      mean_calc = round(mean(exp_obs_calc_perc),3),
+      sd_calc = round(sd(exp_obs_calc_perc),3))
+
+```

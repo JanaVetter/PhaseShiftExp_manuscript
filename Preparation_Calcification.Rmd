@@ -1,0 +1,600 @@
+```{r, include = FALSE}
+library(tidyverse)
+library(lubridate)
+library(oce)
+library(ggpubr)
+```
+
+#read CSV_File, Data = Total Alkalinity Data, Data_Time = Time taken from the Inkubation-Table
+```{r}
+Data <- read.csv(file = "Data/TA_Results_AllDays.csv")
+Data_Time <- read.csv(file = "Data/Raw_Photosynthesis_Respiration_final_20210630.csv")
+```
+
+#Select columns from Data_Time csv, only for the time from Lightincubation (Start and End-Time)
+# Alkalinity Tests and References from titrator due not have a start time in Data_time, thus NA
+```{r}
+Data_Time_selected <- Data_Time %>% 
+  mutate(Day = day,
+         Sample_names = fragment_ID) %>% 
+  dplyr::select(Day, Sample_names, time_start_L, time_end_L, Category)
+
+Data_Cal_Time <- left_join(Data, Data_Time_selected, by= c("Day", "Sample_names"))
+Data_Cal_Time$Day <- as.factor(Data_Cal_Time$Day)
+
+rm(Data_Time_selected, Data_Time, Data)
+```
+
+
+------------- General graphical overviews---------------
+# check raw single frag data
+# Cau is in this case still two different fragments, therefore spread makes sence
+# Control rather high in comparison with sing. frag data, not a lot has happend
+# there should be 11 Species-Names (6 species for single incubations (Pru,Mdi,Pey,Cau,Sin,Xen), 1 Multi (Multi-Incubations), 1 control (controls that were run wihtout any organism), 1 Reference (reference water that were filtered every 4-5days through the incubation, to look how the probe from the titrator is working), 1 Test (for the first 3 Test runs, that wasnt used in the later calculation process, they were made to make sure, that the titrator is running well), 1 start (Start water that were taken out from the water bucket few miniutes before the incubations started , which the preserving jars were filled with. The water came out from one of the large aquarias, whith no organisms inside))
+```{r}
+ggplot(Data_Cal_Time, aes(x= Species, y= TA_mmolL))+
+        geom_point()
+
+```
+
+#Overview over the Test_Data (Run 1-3 of the Titrator each day). We wanted to see if it is necessary to make those 3 Test in the beginning of each day. 
+#Notes On day 10 and day 25 are 2 cluster of 3 data points. That is correct, as we repeated those days. I named the 2 days we had to redo 10.2 and 25.2.
+# Mostly no outliers, yet some few Test runs are a little of. Largest difference on day 14 (test-run 1 = 1.95 TA_mmol, Test run 2 = 2.077 TA_mmol, Test run 3 = 1.95 TA_mmol). 
+#What we can see in the graph that the most points that were off was from the first run of each day, except from day 14 there it was test 2. So we definetly need at least 1 Titration before the real titrations can begin. But we can also see that on most days, every 3 Test runs, are overlining nearly perfectly 
+```{r}
+Data_Overview_Test <- Data_Cal_Time %>% 
+  filter(Species == "Test")
+
+ggplot(Data_Overview_Test, aes(x = Day, y = TA_mmolL, color = Sample_names)) +
+  geom_point(size =2) +
+  ylab("\nTotal Alkalinity\n(% change from expected)") +
+  ggtitle("Overview Test_data")+
+  guides(alpha=FALSE) +
+  theme_classic() +
+  theme(legend.position = "right")+
+  theme(plot.margin = unit(c(0.1,0.1,0.1,0.6), "cm"), axis.title.y = element_text(hjust = 0.5))
+
+rm(Data_Overview_Test)
+```
+
+
+
+--------------- Quality Control --------------------------
+
+# Refernce
+#Overview over the 4 References, we filtered for 4-5 days with an 0.22 um filter and stored in an steril bottle. 2 References (1 and 2) were titrated after the first 3 Test-Titrations and the other 2 References were the last 2 Titrations of each day. So in between of those 4 References were the experimental-titrations. 
+
+#There is no strong drift over the days, yet a small drift between measurements of each day
+(Ref1&Ref2 vs Ref3&Ref4). Mostly in third decimal -> normal differences
+```{r}
+Ref_overview <- Data_Cal_Time %>% 
+  filter(Species == "Ref")
+
+ggplot(Ref_overview, aes(x = Day, y = TA_mmolL, color = Sample_names)) +
+  geom_point(size = 2) +
+  ylab("\nTotal Alkalinity\n(mmol/L))") +
+  ggtitle("comparison off the reference values")+
+  guides(alpha=FALSE) +
+  theme_classic() +
+  theme(legend.position = "right")+
+  theme(plot.margin = unit(c(0.1,0.1,0.1,0.6), "cm"), axis.title.y = element_text(hjust = 0.5))
+
+# get Standard deviation per day
+Ref_overview_sd <- Ref_overview %>%
+                group_by(Day) %>% 
+                mutate(sd = sd(TA_mmolL)) %>% 
+                dplyr::select(Day, sd) %>% 
+                unique()
+
+ggplot(Ref_overview_sd, aes(x = Day, y = sd)) +
+  geom_point(size = 2) +
+  ylab("\nTotal Alkalinity\n(mmol/L)") +
+  ggtitle("comparison off the reference values standard deviation")+
+  guides(alpha=FALSE) +
+  theme_classic() +
+  theme(legend.position = "right")+
+  theme(plot.margin = unit(c(0.1,0.1,0.1,0.6), "cm"), axis.title.y = element_text(hjust = 0.5))
+
+# combine ref 1 and 2 to start ref and Ref 3 and 4 to end Ref
+Ref_TA_Start <- Ref_overview %>%
+  filter(Sample_names == "Reference1" | Sample_names == "Reference2" ) %>% 
+  group_by(Day) %>% 
+  mutate(Ref_comp = mean(TA_mmolL)) %>%
+  mutate(Ref = "Start") %>% 
+  dplyr::select(Day, Ref_comp, Ref) %>% 
+  unique()
+
+Ref_TA_End <- Ref_overview %>%
+  filter(Sample_names == "Reference3" | Sample_names == "Reference4" ) %>% 
+  group_by(Day) %>% 
+  mutate(Ref_comp = mean(TA_mmolL)) %>% 
+  mutate(Ref = "End") %>% 
+  dplyr::select(Day, Ref_comp, Ref) %>% 
+  unique()
+
+Ref_comp <- rbind(Ref_TA_Start, Ref_TA_End)
+
+ggplot(Ref_comp, aes(x = Day, y = Ref_comp, color = Ref)) +
+  geom_point(size = 2) +
+  ylab("\nTotal Alkalinity\n(mmol/L)") +
+  ggtitle("comparison off the reference values")+
+  guides(alpha=FALSE) +
+  theme_classic() +
+  theme(legend.position = "right")+
+  theme(plot.margin = unit(c(0.1,0.1,0.1,0.6), "cm"), axis.title.y = element_text(hjust = 0.5))
+
+rm(Ref_TA_Start, Ref_TA_End, Ref_comp, Ref_overview)
+```
+
+
+# Check if Control and Start water are similar
+```{r}
+Test <- filter(Data_Cal_Time, Species =="Start" | Species == "Contr")
+ggplot(Test, aes(x= Day, y= TA_mmolL, color = Species))+
+        geom_point()
+
+# looks good except day 13 and 25? double check see graph below
+
+rm(Test)
+```
+
+# Start values
+# Day 13 both Start are simillar off. Best take mean, as  together they are similar to test and control water
+```{r}
+Test_start <- Data_Cal_Time %>% 
+  filter(Species =="Start") %>% 
+  group_by(Day)
+
+
+ggplot(Test_start, aes(x = Day, y = TA_mmolL, color = Sample_names)) +
+  geom_point(size = 2) +
+  ylab("\nTotal Alkalinity\n(% change from expected)") +
+  ggtitle("comparison from Test values with start values")+
+  theme_classic() +
+  theme(legend.position = "right")+
+  theme(plot.margin = unit(c(0.1,0.1,0.1,0.6), "cm"), axis.title.y = element_text(hjust = 0.5))
+
+# get Standard deviation per day
+Start_overview_sd <- Test_start %>%
+                group_by(Day) %>% 
+                mutate(sd = sd(TA_mmolL)) %>% 
+                dplyr::select(Day, sd) %>% 
+                unique()
+
+ggplot(Start_overview_sd, aes(x = Day, y = sd)) +
+  geom_point(size = 2) +
+  ylab("\nTotal Alkalinity\n(mmol/L)") +
+  ggtitle("comparison off the Start values standard deviation")+
+  guides(alpha=FALSE) +
+  theme_classic() +
+  theme(legend.position = "right")+
+  theme(plot.margin = unit(c(0.1,0.1,0.1,0.6), "cm"), axis.title.y = element_text(hjust = 0.5))
+
+rm(Test_start)
+```
+
+# Controls 
+# day 25 Control "20210521_Contr1.2" is definitly an outlier to be deleted!
+# day 28 Control "20210526_Contr1.2" also outlier to be deleted
+```{r}
+Contr_overview <- Data_Cal_Time %>% 
+  filter(Species == "Contr") %>%  
+  group_by(Day)
+
+ggplot(Contr_overview, aes(x = Day, y = TA_mmolL, shape = Sample_names, color= Sample_names)) +
+  geom_point(size=2) +
+  ylab("\nTotal Alkalinity\n(% change from expected)") +
+  ggtitle("comparison off the Control values")+
+  guides(alpha=FALSE) +
+  theme_classic() +
+  theme(legend.position = "right")+
+  theme(plot.margin = unit(c(0.1,0.1,0.1,0.6), "cm"), axis.title.y = element_text(hjust = 0.5))
+
+
+# get Standard deviation per day
+Control_overview_sd <- Contr_overview %>%
+                group_by(Day) %>% 
+                mutate(sd = sd(TA_mmolL)) %>% 
+                dplyr::select(Day, sd) %>% 
+                unique()
+
+ggplot(Control_overview_sd, aes(x = Day, y = sd)) +
+  geom_point(size = 2) +
+  ylab("\nTotal Alkalinity\n(mmol/L)") +
+  ggtitle("comparison off the Control values standard deviation")+
+  guides(alpha=FALSE) +
+  theme_classic() +
+  theme(legend.position = "right")+
+  theme(plot.margin = unit(c(0.1,0.1,0.1,0.6), "cm"), axis.title.y = element_text(hjust = 0.5))
+```
+
+
+# Outlier removal after quality check
+```{r}
+Data_Cal_Time <- Data_Cal_Time %>% 
+  filter(Sample_ID != "20210521_Contr1.2") %>% 
+  filter(Sample_ID != "20210526_Contr1.2")
+
+rm(Contr_overview, Control_overview_sd, Ref_overview_sd, Start_overview_sd)
+  
+```
+
+
+
+------------- Calculate G (Calcification) ----------------------------
+Use Calcification Formula
+# for G (calcification rate =  dif TA/2(umol/l) * Inukabtionsvolumen(L)/ Zeit(h) * Korallenoberfläche (cm^2))
+
+```{r}
+# Get TA umol/L instead of mmol/L
+Data_Cal_Time$TA_umolL <- Data_Cal_Time$TA_mmolL*1000
+```
+
+# Put Start water in column next to incubations
+```{r}
+# exclude Ref and Test, because they have not position and not time values
+Data_Cal_Time <- Data_Cal_Time %>%  filter(Species != "Test"  & Species != "Ref") %>% 
+                    mutate(date = ymd(date))
+
+# get Start separately and take the mean
+Start <- Data_Cal_Time %>% filter(Species == "Start") %>%  group_by(date) %>%   mutate(meanStart = mean(TA_umolL)) %>%  dplyr::select(date, meanStart) %>% unique()
+
+Data_Cal_Time <- full_join(Data_Cal_Time, Start, by = "date")
+```
+
+
+# Get water volume per incubation
+```{r}
+volume <- read_csv(file = "Data/Volume_normalization.csv")
+
+# Volume control
+volume_contr <- volume %>% 
+                mutate(Sample_names = beaker) %>% 
+                filter(Sample_names == "Contr1" | Sample_names == "Contr2") %>%
+                dplyr::select(Sample_names, beaker_inLiter)
+
+Data_con <- Data_Cal_Time %>% filter(Sample_names == "Contr1" | Sample_names == "Contr2")
+            
+Data_con <- right_join(Data_con,volume_contr, by = "Sample_names")
+
+# Volume other jars
+volume <- volume %>% 
+          mutate(Position = beaker)%>% 
+          dplyr::select(Position, beaker_inLiter, swing_inLiter, screwnut_inLiter) %>% 
+          filter(Position != "Contr1" , Position != "Contr2")               
+
+Data_sub <- Data_Cal_Time %>% filter(Sample_names != "Contr1" , Sample_names != "Contr2") 
+
+Data_sub <- full_join(Data_sub, volume, by = "Position")
+
+# All volumes
+Data <- full_join(Data_con, Data_sub) 
+rm(Data_sub, volume, volume_contr)
+
+######################## Single Fragment 
+# Caclulate correct volume for Cau, Pey, Xen and Sin Single Species incubations
+
+Volume_Cau <-  Data %>% 
+               filter(Species == "Cau") %>% 
+               mutate(Vjar_l = beaker_inLiter - screwnut_inLiter) %>% 
+               dplyr::select(-(swing_inLiter:screwnut_inLiter))
+
+
+
+Volume_Sin_Xen_Pey <- Data %>% 
+                      filter(Species == "Sin" | Species == "Xen" | Species == "Pey") %>% 
+                      mutate(Vjar_l = beaker_inLiter - swing_inLiter) %>% 
+                      dplyr::select(-(swing_inLiter:screwnut_inLiter))
+
+
+#Add Vjar_l for stony corals
+Volume_Pru_Mdi <- Data %>% 
+                      filter(Species == "Pru" | Species == "Mdi") %>% 
+                      mutate(Vjar_l = beaker_inLiter)%>% 
+                      dplyr::select(-(swing_inLiter:screwnut_inLiter))
+
+Data_comp_sub <- Data %>% 
+  filter(Species != "Xen" & Species != "Sin" & Species != "Pey" & Species != "Cau" & Species != "Mdi" & Species != "Pru") 
+
+
+################################ Same for multi species and biomass incubations
+
+Data<- replace_na(Data_comp_sub, list(Species = "Multi"))
+
+
+Volume_Multi <- Data %>% 
+                filter(Species == "Multi")
+
+Volume_Multi$frag <- Volume_Multi$Sample_names %>%  gsub("A1", "",.) %>% gsub("A2", "",.) %>% gsub("A3", "",.)%>% gsub("A4", "",.)%>% gsub("B1", "", .) %>% gsub("B2", "", .) %>% gsub("B3", "", .)%>% gsub("B4", "",.)%>% gsub("C1", "", .) %>% gsub("C2", "", .) %>% gsub("C3", "", .) %>% gsub("C4", "",.)
+
+Volume_Multi_norm <- Volume_Multi %>% 
+                     mutate(Vjar_l = case_when(frag == "Cau_Cau" ~ beaker_inLiter -2* screwnut_inLiter, 
+                                frag == "Cau_Cau_Mdi" ~ beaker_inLiter -2* screwnut_inLiter,
+                                frag == "Cau_Cau_Pru" ~ beaker_inLiter -2* screwnut_inLiter,
+                                frag == "Mdi_Mdi" ~ beaker_inLiter,
+                                frag == "Mdi_Mdi_Cau" ~ beaker_inLiter -1* screwnut_inLiter,
+                                frag == "Mdi_Mdi_Pey" ~ beaker_inLiter -1* swing_inLiter,
+                                frag == "Mdi_Mdi_Sin" ~ beaker_inLiter -1* swing_inLiter,
+                                frag == "Mdi_Mdi_Xen" ~ beaker_inLiter -1* swing_inLiter,
+                                frag == "Pey_Pey" ~ beaker_inLiter -2* swing_inLiter,
+                                frag == "Pey_Pey_Mdi" ~ beaker_inLiter -2* swing_inLiter,
+                                frag == "Pey_Pey_Pru" ~ beaker_inLiter -2* swing_inLiter,
+                                frag == "Cau_Cau_Pru" ~ beaker_inLiter -2* screwnut_inLiter,
+                                frag == "Pru_Pru" ~ beaker_inLiter,
+                                frag == "Pru_Pru_Cau" ~ beaker_inLiter -1* screwnut_inLiter,
+                                frag == "Pru_Pru_Pey" ~ beaker_inLiter -1* swing_inLiter,
+                                frag == "Pru_Pru_Sin" ~ beaker_inLiter -1* swing_inLiter,
+                                frag == "Pru_Pru_Xen" ~ beaker_inLiter -1* swing_inLiter,
+                                frag == "Sin_Cau" ~ beaker_inLiter -(1* swing_inLiter + 1*screwnut_inLiter),
+                                frag == "Sin_Cau_Mdi" ~ beaker_inLiter -(1* swing_inLiter + 1*screwnut_inLiter),
+                                frag == "Sin_Cau_Pru" ~ beaker_inLiter -(1* swing_inLiter + 1*screwnut_inLiter),
+                                frag == "Sin_Pey" ~ beaker_inLiter -2* swing_inLiter,
+                                frag == "Sin_Pey_Mdi" ~ beaker_inLiter -2* swing_inLiter,
+                                frag == "Sin_Pey_Pru" ~ beaker_inLiter -2* swing_inLiter,
+                                frag == "Sin_Sin" ~ beaker_inLiter -2* swing_inLiter,
+                                frag == "Sin_Sin_Mdi" ~ beaker_inLiter -2* swing_inLiter,
+                                frag == "Sin_Sin_Pru" ~ beaker_inLiter -2* swing_inLiter,
+                                frag == "Xen_Cau" ~ beaker_inLiter -(1* swing_inLiter + 1*screwnut_inLiter),
+                                frag == "Xen_Cau_Mdi" ~ beaker_inLiter -(1* swing_inLiter + 1*screwnut_inLiter),
+                                frag == "Xen_Cau_Pru" ~ beaker_inLiter -(1* swing_inLiter + 1*screwnut_inLiter),
+                                frag == "Xen_Pey" ~ beaker_inLiter -2* swing_inLiter,
+                                frag == "Xen_Pey_Mdi" ~ beaker_inLiter -2* swing_inLiter,
+                                frag == "Xen_Pey_Pru" ~ beaker_inLiter -2* swing_inLiter,
+                                frag == "Xen_Xen" ~ beaker_inLiter -2* swing_inLiter,
+                                frag == "Xen_Xen_Mdi" ~ beaker_inLiter -2* swing_inLiter,
+                                frag == "Xen_Xen_Pru" ~ beaker_inLiter -2* swing_inLiter)) %>% 
+                     dplyr::select(-c(swing_inLiter,screwnut_inLiter,frag))
+
+
+Data_con$Vjar_l <- Data_con$beaker_inLiter 
+TA_comp <- rbind(Volume_Cau, Volume_Sin_Xen_Pey, Volume_Pru_Mdi, Volume_Multi_norm, Data_con)
+TA_comp <- TA_comp %>% dplyr::select(-c(beaker_inLiter))
+TA_comp$Vjar_l <- round(TA_comp$Vjar_l,5)
+rm(Volume_Multi, Volume_Multi_norm, Volume_Pru_Mdi, Volume_Sin_Xen_Pey, Volume_Cau, Data_con, Data, Data_Cal_Time, Data_comp_sub)
+```
+
+# use Calcification formular
+# for G (calcification rate it is dif TA (umolL)/2 * Inukabtionsvolumen(L)/ Zeit * Korallenoberfläche)
+# (water density not necessary as we have iot in TA formula)
+```{r include=FALSE}
+# Calculate Incubation times
+TA_comp$time_start_L <- hm(TA_comp$time_start_L)
+TA_comp$time_end_L <- hm(TA_comp$time_end_L)
+TA_comp$time_L_h <- time_length (TA_comp$time_end_L - TA_comp$time_start_L, unit = "hour")
+
+# check for time outliers
+# Light incubation times are all correct (Around 60 min in single fragment and ca. 30 min in polycultures). The larger timespans on day 2, 16, and 18 are all due to Caulerpa beeing highly productive. Therefore the O2 measurements took longer.
+ggplot(TA_comp, aes(x = Day, y = time_L_h)) +
+  geom_point() +
+  geom_jitter()
+ 
+# use formula
+TA_comp <- TA_comp %>% mutate(Calc_umol_h = (((meanStart - TA_umolL)/2)* Vjar_l) / time_L_h)
+```
+
+
+# Substract Controls
+
+#Filter from Controls and building the mean-value from control values for each day. 
+#Mean from  4 control values per day! 
+#Filter for some controls because the values are off
+# Day 5 was a typing error. Contr1.1 exists twice, oneshould be named 2.1
+
+```{r}
+contr <- TA_comp %>% filter(Species == "Contr")
+ggplot(contr, aes(x= Day, y=Calc_umol_h, color = Sample_names)) + 
+      geom_point()
+```
+
+
+```{r}
+# Filter out Controls wich are off
+Data_Cal_Contr <- TA_comp %>% 
+  filter(Sample_names == "Contr1"| Sample_names == "Contr2") %>% 
+filter(Sample_ID !="20210608_Contr1.1") %>% 
+filter(Sample_ID !="20210504_Contr2.2") %>% 
+filter(Sample_ID !="20210427_Contr2.1") %>% 
+filter(Sample_ID !="20210609_Contr2.2") %>% 
+filter(Sample_ID !="20210517_Contr1.1")
+
+# double check
+ggplot(Data_Cal_Contr, aes(x= Day, y=Calc_umol_h, color = Sample_names)) + 
+      geom_point()
+
+# get mean of controls
+Data_Cal_Contr_Combined_new <- Data_Cal_Contr %>% 
+  group_by(date) %>% 
+  summarise(Calc_Contr_mean = mean(Calc_umol_h),
+            Calc_Contr_sd = sd(Calc_umol_h)) 
+
+Calc_comp_cont <- full_join(TA_comp, Data_Cal_Contr_Combined_new, by= "date")
+
+# substract control mean from Calcification rates
+Calc_comp_cont$Calc_umol_h_con <- Calc_comp_cont$Calc_umol_h - Calc_comp_cont$Calc_Contr_mean
+```
+
+```{r}
+# delte controls in rows
+Calc_comp <- Calc_comp_cont %>%  filter(Species != "Contr")
+```
+
+
+---------------------# Normailze to AFDW
+
+# Cau special, because two different sets of fragments are used
+# Change CauA1 to CauA1.2 from the 02.05.2021 onwards
+# Again new Cau fragments are used from the 18.05.2021 onwards
+```{r}
+Data_comp_sub <- Calc_comp %>% 
+  mutate(date = ymd(date))
+
+Data_Cau_first <- Data_comp_sub %>% subset(date < "2021-05-02")
+
+Data_Cau_cor <- Data_comp_sub %>% subset(date > "2021-05-01")
+
+Data_Cau_second <- Data_Cau_cor %>% subset(date < "2021-05-18")
+
+Data_Cau_third <- Data_Cau_cor %>% subset(date > "2021-05-17")
+
+Data_Cau_second$Sample_names <- gsub("Cau", "Cau2", Data_Cau_second$Sample_names)
+
+Data_Cau_third$Sample_names <- gsub("Cau", "Cau3", Data_Cau_third$Sample_names)
+
+
+
+#combine Data again
+Data_comp_all <- rbind(Data_Cau_first,Data_Cau_second, Data_Cau_third)
+
+# Xen repeated, because the first days they were not looking good after deworming.
+# Therefore day 1 and 4 excluded
+Data_comp_all$Day <- as.factor(Data_comp_all$Day)
+Data_comp_all <- Data_comp_all %>%  filter (!(Species == "Xen" & Day == "1")) %>% filter (!(Species == "Xen" & Day== "4"))
+Data_comp_all <- Data_comp_all %>% 
+  dplyr::select(date, Day, Position, Species,Category, Sample_names, Sample_ID, Filename, Time, Calc_umol_h_con, TA_umolL)
+
+rm(Data_Cau_cor, Data_Cau_first, Data_Cau_second, Data_Cau_third, Data_comp_sub)
+
+```
+
+Get AFDW and normalize with AFDW
+```{r include = FALSE}
+Xen_AFWD_Data <- read_csv(file = "Data/Xenia_predicted_AFDW.csv") %>% 
+  dplyr::select(date, Coral_ID, AFDW) %>% 
+  dplyr::rename(Sample_names = Coral_ID)
+
+
+Sin_AFWD_Data <- read_csv(file = "Data/Sin_predicted_AFDW.csv")%>% 
+  dplyr::select(date, Coral_ID, AFDW) %>% 
+  dplyr::rename(Sample_names = Coral_ID)
+
+
+Pey_AFWD_Data <- read_csv(file = "Data/Pey_predicted_AFDW.csv")%>% 
+  dplyr::select(date, Coral_ID, AFDW) %>% 
+  dplyr::rename(Sample_names = Coral_ID)
+
+Cau_AFWD_Data <- read_csv(file = "Data/Cau_predicted_AFDW.csv")%>% 
+  dplyr::select(date, Coral_ID, AFDW) %>% 
+  dplyr::rename(Sample_names = Coral_ID)
+
+Mdi_AFWD_Data <- read_csv(file = "Data/Mdi_predicted_AFDW.csv")%>% 
+  dplyr::select(date, Coral_ID, AFDW) %>% 
+  dplyr::rename(Sample_names = Coral_ID)
+
+Pru_AFWD_Data <- read_csv(file = "Data/Pru_predicted_AFDW.csv")%>% 
+  dplyr::select(date, Coral_ID, AFDW) %>% 
+  dplyr::rename(Sample_names = Coral_ID)
+
+All_AFDW_Data_combined <- rbind(Xen_AFWD_Data, Sin_AFWD_Data, Pey_AFWD_Data, Cau_AFWD_Data, Mdi_AFWD_Data, Pru_AFWD_Data)
+
+All_AFDW_Data_combined <- All_AFDW_Data_combined %>% 
+  mutate(date = ymd(date)) 
+
+rm(Xen_AFWD_Data, Sin_AFWD_Data, Pey_AFWD_Data, Cau_AFWD_Data, Pru_AFWD_Data, Mdi_AFWD_Data)
+
+#get AFDW in mg
+All_AFDW_Data_combined$AFDW <- All_AFDW_Data_combined$AFDW *1000
+
+# filter controls as, they have no AFDW
+combi_AFDW <- Data_comp_all %>%
+              filter(Sample_names != "Contr1" & Sample_names != "Contr2") %>% 
+              dplyr::select(date, Sample_names) 
+              
+  
+
+# run loop to get AFDW for each row separatly
+combi_AFDW$AFDW <- NA
+for(i in 1:nrow(combi_AFDW)){
+  Target <- strsplit(as.character(combi_AFDW$Sample_names[i]),"_")[[1]]
+  Date <- combi_AFDW$date[i]
+  combi_AFDW$AFDW[i] <- sum(All_AFDW_Data_combined[(All_AFDW_Data_combined$Sample_names %in% Target) & (All_AFDW_Data_combined$date == Date), "AFDW"])
+}
+
+
+Data_comp_all <- left_join(Data_comp_all, combi_AFDW, by, by = c("date" = "date", "Sample_names" = "Sample_names"))
+Data_comp_all <- Data_comp_all %>% 
+  mutate(AFDW = round(AFDW, 4))
+
+rm(Date, i, Target, combi_AFDW)
+
+Data_comp_all$Calc_umol_AFDW_mg <- round(Data_comp_all$Calc_umol_h_con / Data_comp_all$AFDW,5)
+```
+
+---------------- Quality control--------------------------
+
+Single incubations
+```{r}
+# Calcification correlation AFDW
+Single <- Data_comp_all %>%  filter(Category == "single")
+
+  ggplot(Single, aes(x = AFDW, y = Calc_umol_h_con, color = Species)) +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE)+
+  stat_cor(method = "pearson", p.accuracy = 0.001, r.accuracy = 0.01, size= 4)
+
+# Calcification correlation TA 
+  ggplot(Single, aes(x = TA_umolL, y = Calc_umol_AFDW_mg, color = Species)) +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE)+
+  stat_cor(method = "pearson", p.accuracy = 0.001, r.accuracy = 0.01, size= 4) 
+```
+
+
+# Based on single frag graphs filter outliers
+```{r}
+Data_comp_all <- Data_comp_all %>% 
+  filter(Sample_ID != "20210601_A6") %>%  #Cau3B4
+  filter(Sample_ID != "20210601_B12") %>% #XenB3
+  filter(Sample_ID != "20210422_A7") #Pey A3
+```
+
+Correlation calcification and AFDW
+```{r}
+# override Single dataframe with newest version after outlier deletion
+Single <- Data_comp_all %>%  filter(Category == "single")
+
+# Calcification correlation AFDW
+ggplot(Single, aes(x = AFDW, y = Calc_umol_h_con, color = Species)) +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE)+
+  stat_cor(method = "pearson", p.accuracy = 0.001, r.accuracy = 0.01, size= 4)+
+   ylab(expression(paste("Calcification (µmol CaCO"[3]," h" ^-1,")"))) +
+  xlab(expression(paste("AFDW"," [mg]")))
+```
+
+# Calcification increases with AFDW
+# careful graphs can be missleading as e.g. Cau had high AFDW  and therefore biomass incubations look like high AFDW lead to lower Calcification, which is not true
+```{r}
+ ggplot(Data_comp_all, aes(x = AFDW, y = Calc_umol_h_con, color = Category)) +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE)+
+  stat_cor(method = "pearson", p.accuracy = 0.001, r.accuracy = 0.01, size= 4)+
+  ylab(expression(paste("Calcification (µmol CaCO"[3]," h" ^-1,")"))) +
+  xlab(expression(paste("AFDW"," [mg]")))
+
+
+ ggplot(Data_comp_all, aes(x = TA_umolL, y = Calc_umol_AFDW_mg, color = Category)) +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE)+
+  stat_cor(method = "pearson", p.accuracy = 0.001, r.accuracy = 0.01, size= 4)+
+  ylab(expression(paste("Calcification (µmol CaCO"[3]," mg" ^-1,"AFDW h" ^-1,")"))) +
+  xlab(expression(paste("Total Alkalinity"," [µmol/L]")))
+
+
+# all calc values
+ggplot(Data_comp_all, aes(x= Species, y= Calc_umol_AFDW_mg))+
+  geom_point()
+```
+
+
+# Based on graphs of all incubations filter outliers
+```{r}
+Data_comp_all <- Data_comp_all %>% 
+  filter(Sample_ID != "20210426_A12")  #Pru_A2_PruA3_PeyA1
+```
+
+
+#Save Table
+```{r}
+write.csv(Data_comp_all, file = "Data/comp_data_mixed_organisms_Calci.csv")
+```
+

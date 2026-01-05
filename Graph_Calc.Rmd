@@ -1,0 +1,191 @@
+```{r, include = FALSE}
+library(tidyverse)
+```
+
+Inkubation-Table
+```{r}
+Data <- read.csv(file = "Data/comp_data_mixed_organisms_Calci.csv")
+
+Single <- filter(Data, Species != "Multi")
+Single$Species <- factor(Single$Species, levels = c("Pru","Mdi", "Cau", "Pey", "Sin","Xen")) 
+```
+
+```{r}
+#plotting the actual graph
+ggplot(Single, aes(x = Species, y = Calc_mmol_AFDW_g, color = Species)) +
+  geom_blank() + 
+  theme_bw() +
+  theme(panel.grid.major = element_blank(), panel.grid.minor = element_blank()) +
+  ylab(" Calcification (?mol"~CaCO[3]~ g^-1~ h^-1*")") +
+  #ggtitle("Stony corals vs Macroalgae vs Soft corals")+
+  geom_hline(yintercept = 0, linetype = 2, color = "gray60") +
+  geom_vline(xintercept= 2.5, linetype= 1, color= "gray80")+
+  geom_vline(xintercept= 4.5, linetype= 1, color= "gray80")+
+  theme(plot.title = element_text(hjust = 0.5, face='bold')) +
+  guides(color=FALSE) +
+  guides(alpha=FALSE)+ 
+  geom_boxplot()
+
+
+#+
+  scale_color_manual(expression(),name = NULL,
+                    values = c("grey43","goldenrod","green2","green3","deepskyblue4","royalblue1"))+
+  geom_jitter(inherit.aes = TRUE, position=position_jitterdodge(dodge.width=0.75, jitter.width=0))# +
+#  geom_text(data = labels, aes(x = Species, y = position_Calcification_rate_AFDW, label = Letters)) +
+  theme(plot.title = element_text(vjust=-0.6))+
+  # annotate(geom = "text", x = 0.45, y = 0.55,
+  #          label = "Kruskal-Wallis, p < 0.001", 
+  #          hjust = 0,size = 5)+
+  annotate(geom = "text", x = 1.2, y = 0.48,
+           label = "Stony corals",
+           hjust = 0,size = 6)+
+  annotate(geom = "text", x = 3.2, y = 0.48,
+           label = "Macroalgae",
+           hjust = 0,size = 6)+
+  annotate(geom = "text", x = 5.2, y = 0.48,
+           label = "Soft corals",
+           hjust = 0, size = 6)+
+  theme_classic() +
+  theme(plot.margin = unit(c(0.1,0.1,0.1,0.6), "cm"), axis.title.y = element_text(hjust = 0.5))+ 
+  theme(axis.text.x = element_text(angle = 90, vjust = 0.5,size = 12,face="bold"))+
+  theme(axis.text.y = element_text(vjust = 0.5,size = 12,face="bold"))+
+  theme(axis.title.x = element_blank())+
+  theme(axis.title.y = element_text(size = 15))
+
+```
+
+```{r}
+#make an new coloum with only the species inside without the colonie names and numbers. Therfore we use the Sample names "Sample_names" and subset with function "gsub" the colonie names and numbers.
+Data$species_m <- Data$Sample_names
+
+Data$species_m <- Data$species_m %<>%  gsub("A1", "", .) %>% gsub("A2", "", .) %>% gsub("A3", "",.)%>% gsub("A4", "",.)%>%
+                                                gsub("B1", "", .) %>% gsub("B2", "", .) %>% gsub("B3", "", .)%>% gsub("B4", "",.)%>%
+                                               gsub("C1", "", .) %>% gsub("C2", "", .) %>% gsub("C3", "", .) %>% gsub("C4", "",.)
+
+
+# subset every the leftover numbers.
+Data$species_m <- gsub('[[:digit:]]+', '', Data$species_m)
+
+#create data subset for incubations with different do
+
+
+Data<- Data %>%  
+  mutate(Group = case_when(grepl("Cau_Cau_Mdi", species_m) ~ "AlgaeDom",
+                           grepl("Cau_Cau_Pru", species_m) ~ "AlgaeDom",
+                           grepl("Mdi_Mdi_Cau", species_m) ~ "CoralDom",
+                           grepl("Mdi_Mdi_Pey", species_m) ~ "CoralDom",
+                           grepl("Pey_Pey_Mdi", species_m) ~ "AlgaeDom",
+                           grepl("Pey_Pey_Pru", species_m) ~ "AlgaeDom",
+                           grepl("Pru_Pru_Cau", species_m) ~ "CoralDom",
+                           grepl("Pru_Pru_Pey", species_m) ~ "CoralDom",
+                           grepl("Sin_Cau_Mdi", species_m) ~ "Mixed",
+                           grepl("Sin_Cau_Pru", species_m) ~ "Mixed",
+                           grepl("Sin_Pey_Mdi", species_m) ~ "Mixed",
+                           grepl("Sin_Pey_Pru", species_m) ~ "Mixed",
+                           grepl("Xen_Cau_Mdi", species_m) ~ "Mixed",
+                           grepl("Xen_Pey_Mdi", species_m) ~ "Mixed",
+                           grepl("Xen_Pey_Pru", species_m) ~ "Mixed",
+                           grepl("Mdi_Mdi_Sin", species_m) ~ "CoralDom",
+                           grepl("Mdi_Mdi_Xen", species_m) ~ "CoralDom",
+                           grepl("Pru_Pru_Xen", species_m) ~ "CoralDom",
+                           grepl("Pru_Pru_Sin", species_m) ~ "CoralDom",
+                           grepl("Sin_Sin_Mdi", species_m) ~ "SoftCDom",
+                           grepl("Sin_Sin_Pru", species_m) ~ "SoftCDom",
+                           grepl("Xen_Cau_Pru", species_m) ~ "Mixed",
+                           grepl("Xen_Xen_Mdi", species_m) ~ "SoftCDom",
+                           grepl("Xen_Xen_Pru", species_m) ~ "SoftCDom",
+                           grepl("Pey_Pey", species_m) ~ "Algae",
+                           grepl("Cau_Cau", species_m) ~ "Algae",
+                           grepl("Sin_Cau", species_m) ~ "Mixed",
+                           grepl("Sin_Pey", species_m) ~ "Mixed",
+                           grepl("Xen_Cau", species_m) ~ "Mixed",
+                           grepl("Xen_Pey", species_m) ~ "Mixed",
+                           grepl("Xen_Xen", species_m) ~ "SoftC",
+                           grepl("Sin_Sin", species_m) ~ "SoftC",
+                           grepl("Mdi_Mdi", species_m) ~ "StoneC",
+                           grepl("Pru_Pru", species_m) ~ "StoneC"))
+
+
+
+
+
+
+
+Mixed <- Data %>% 
+  filter(Group == "Mixed") 
+Mixed$species_m <- factor(Mixed$species_m, levels = c("Sin_Cau_Pru","Sin_Cau_Mdi", "Sin_Pey_Pru", "Sin_Pey_Mdi", "Xen_Cau_Pru","Xen_Cau_Mdi","Xen_Pey_Pru", "Xen_Pey_Mdi"))
+Mixed <- Mixed %>% 
+  filter(species_m != "NA")
+
+
+ggplot(Mixed, aes(x = species_m, y = Calc_mmol_AFDW_g, color = species_m)) +
+  geom_blank() +
+  theme_bw() +
+  theme(panel.grid.major = element_blank(), panel.grid.minor = element_blank()) +
+  ylab(" Calcification (?mol"~CaCO[3]~ g^-1~ h^-1*")") +
+  #ggtitle("Stony coral dominance")+
+  geom_hline(yintercept = 0, linetype = 2, color = "gray60") +
+  geom_vline(xintercept= 2.5, linetype= 1, color= "gray80")+
+  geom_vline(xintercept= 4.5, linetype= 1, color= "gray80")+
+  geom_vline(xintercept= 6.5, linetype= 1, color= "gray80")+
+  theme(plot.title = element_text(hjust = 0.5, face='bold')) +
+  guides(color=FALSE) +
+  guides(alpha=FALSE)+ 
+  geom_boxplot() #+
+  scale_color_manual(expression(),name = NULL,
+                     values = c("cyan3","gold2","lightsalmon3","orange1","darkcyan","palevioletred2","orangered",  "darkorchid2")) #
++
+  geom_jitter(inherit.aes = TRUE, position=position_jitterdodge(dodge.width=0.75, jitter.width=0)) +
+  geom_text(data = labels, aes(x = species_m, y = position_Calcification_rate_AFDW, label = Letters)) +
+  theme(plot.title = element_text(vjust=-0.6))+
+  # annotate(geom = "text", x = 0.5, y = 0.19,
+  #          label = "Kruskal-Wallis, p < 0.01", 
+  #          hjust = 0, size= 5)+
+  # annotate(geom = "text", x = 1.2, y = 0.17,
+  #          label = "Mixed",
+  #          hjust = 0,size = 6,)+
+  # annotate(geom = "text", x = 3.2, y = 0.17,
+  #          label = "Mixed",
+  #          hjust = 0,size = 6,)+
+  # annotate(geom = "text", x = 5.20, y = 0.17,
+  #          label = "Mixed",
+  #          hjust = 0, size = 6,)+
+  # annotate(geom = "text", x = 7.2, y = 0.17,
+  #          label = "Mixed",
+#          hjust = 0, size = 6,)+
+theme_classic() +
+  theme(plot.margin = unit(c(0.1,0.1,0.1,0.6), "cm"), axis.title.y = element_text(hjust = 0.5))+ 
+  theme(axis.text.x = element_blank())+
+  theme(axis.text.y = element_text(vjust = 0.5,size = 10,face="bold"))+
+  theme(axis.title.x = element_blank())+
+  theme(axis.title.y = element_text(size = 15))
+
+#### percentage 
+#graph 15
+
+
+Mixed_perc <- dat_multi_mixed %>% 
+  filter(Group == "Mixed") %>% filter(Sample_ID != "20210602_B2") 
+Mixed_perc$species_m <- factor(Mixed_perc$species_m, levels = c("Sin_Cau_Pru","Sin_Cau_Mdi", "Sin_Pey_Pru", "Sin_Pey_Mdi", "Xen_Cau_Pru","Xen_Cau_Mdi","Xen_Pey_Pru", "Xen_Pey_Mdi"))
+Mixed_perc <- Mixed_perc %>% 
+  filter(species_m != "NA")
+
+
+model=lm( Mixed_perc$exp_obs_Calcification_rate_perc ~Mixed_perc$species_m)
+ANOVA=aov(model)
+
+# Tukey test to study each pair of treatment :
+TUKEY <- TukeyHSD(x=ANOVA, 'Mixed_perc$species_m', conf.level=0.95)
+
+labels<-generate_label_df(TUKEY , "Mixed_perc$species_m")#generate labels using function
+
+
+names(labels)<-c('Letters','species_m')#rename columns for merging
+
+labels$Letters<-replace(labels$Letters, c(1,2,3,4,5,6,7,8), c('a', "a", "a", "a", "a", "a", "a", "a"))
+
+yvalue<-aggregate(.~species_m, data=Mixed_perc, mean)
+
+
+```
+

@@ -1,0 +1,148 @@
+# Load packages
+```{r include=FALSE}
+library(tidyverse)
+library(lubridate)
+```
+
+#--------------------------Get all PAM Data in R------------------------------------#
+
+# Use Function from Giulia to tidy up PAM output, (slightly modified by Jana)
+```{r}
+tidyPAM <- function(x) {
+  # Get rid of all the weird characters in one go
+  names(x) <- names(x) %>% stringr::str_replace_all(regex("\\W"), "") 
+  x %>% 
+ 
+  # correctly parse date and time values
+    mutate(
+      Date = lubridate::dmy(Date), 
+      Time = hms::as_hms(Time)) %>%
+ 
+  # create a variable for “Type” to preserve that information
+    mutate(  Type = No[2]  ) %>%
+ 
+  # Remove the first two rows (we don't need them anymore and they create confusion)
+    slice(-(1:2)) %>% 
+     
+  # Remove rows that are fully NA (e.g. "X12" and "X13")
+    select_if(function(x){!all(is.na(x))}) %>%
+ 
+  # Create col "Sample" that contains the name of the samples (or how we named the measurements) and excludes the ordinal numbers   
+  # (if the column ‘ML’ is empty then copy the value of ‘No’, else make it NA)
+    mutate(Sample = ifelse(is.na(ML), No, NA )) %>% 
+ 
+  # fill the empty rows in ‘Sample’ with the value of the first non-empty row below it
+    fill(Sample, .direction = "down") %>% 
+ 
+  # Remove all rows that have empty cells    
+    drop_na()
+  }
+```
+
+# check if function works
+```{r}
+#reshaped <- tidyPAM(x = PAM_file) 
+```
+
+# use function on all CSVs in one go
+```{r include = FALSE}
+# 1 ------------------------------------
+  # 1.1 Create a vector (‘CSV_list’) that contains the names of all the .CSV files in the directory (= the files that you want to read) 
+  CSV_list <- list.files(path = "Data/PAM/Raw_preorderd/", recursive = T, full.names = T)  # get all files from this folder
+ 
+  # 1.2 Create a function with the correct specifications for read_delim() so that things stay more tidy in the body of the for loop (you’ll see later)
+  read_ok <- function(x) {
+  read_delim(x, delim = ",", col_names = T)
+  }
+ 
+  # 1.3 Use a for loop to iteratively apply a function to read the csv files to each element of 'CSV_list' that we want to read.
+  output <- list()         
+  for (i in seq_along(CSV_list)) {   
+     output[[i]] <- read_ok(CSV_list[[i]])
+  }
+  batch <- output
+```
+
+# Apply function to batch
+```{r}
+# 2 ---------------------------------
+  # Finally, let’s apply tidyPAM() to each element of the list (use the function lapply() )
+  reshaped_batch <- lapply(batch, tidyPAM)
+ 
+  # Again, if we want to inspect a specific element of the list:
+#  reshaped_batch[[1]] %>% View()             # works :) 
+  
+  # Join all tibbles in the list into a single tibble
+  all_in_one <- reshaped_batch %>% reduce(rbind)
+```
+
+# save as csv file and clear all
+```{r}
+write.csv(all_in_one,file="Data/PAM/PAM_all.csv")
+
+rm(list = ls(all.names = TRUE))
+```
+
+
+#------------------------------- Prepare for analysis------------------#
+
+# Load Data
+-----CAREFUL----- In an older version of Handwritten Data the 08.11.2021 is written as 06.11.2021
+```{r}
+PAM <- read.csv(file = "Data/PAM/PAM_all.csv")
+PAM_hand <- read.csv("Data/PAM/HandWrittenData_per_day.csv")
+
+PAM_hand$Date <- ymd(PAM_hand$Date)
+
+PAM <- PAM %>% mutate(Colony = substr(Sample,0,4)) %>% 
+                mutate(Species = substr(Sample,0,3)) %>% 
+                mutate(Date = ymd(Date))
+```
+
+# Combine PAM and PAM_hand and make extra columns
+```{r}
+PAM_comp <-full_join(PAM, PAM_hand, by= c("Date", "Colony"))
+
+PAM_single <- PAM_comp %>% filter(Date == "2021-10-27"| Date =="2021-10-28"| Date== "2021-11-04"|
+                                  Date =="2021-11-05" | Date == "2021-11-15" | Date == "2021-11-16") %>% 
+                  mutate(Category = "Single") %>% 
+                  mutate(Mix = substr(Mix_alphabetic_order,0,3))
+                  
+
+PAM_2mix <- PAM_comp %>% filter(Date=="2021-10-29"|Date=="2021-11-01"|Date=="2021-11-02"|Date== "2021-11-03") %>% 
+                  mutate(Category = "Double_mix")%>% 
+                  mutate(Mix = sub("^(.{1,3}).(.*)", "\\1\\2", Mix_alphabetic_order)) %>% 
+                  mutate(Mix = substr(Mix,0,7))
+
+PAM_3mix <- PAM_comp %>% filter(Date=="2021-11-06"|Date == "2021-11-08"|Date=="2021-11-10"|Date=="2021-11-11"|Date== "2021-11-12") %>% 
+                  mutate(Category = "Triple_mix")%>% 
+                  mutate(Mix = sub("^(.{1,3}).(.*)", "\\1\\2", Mix_alphabetic_order)) %>% 
+                  mutate(Mix = sub("^(.{1,7}).(.*)", "\\1\\2", Mix)) %>% 
+                  mutate(Mix = substr(Mix,0,11))
+                  
+
+PAM_final <- rbind(PAM_single, PAM_2mix, PAM_3mix)
+PAM_final <- PAM_final %>% select(-c("X", "Temp.x", "PAR"))
+              
+```
+
+# save as csv file and clear all
+```{r}
+write.csv(PAM_final,file="Data/PAM/PAM_final.csv")
+
+#rm(list = ls(all.names = TRUE))
+```
+
+
+####
+# Get number of incubations
+
+```{r}
+number <- PAM_final %>% select(Day, Category, Mix, CoralID)
+number_un <- unique(number)
+
+table(number_un$Category, number_un$Mix)
+
+triple_test <- PAM_final %>% filter(Category == "Triple_mix")
+```
+

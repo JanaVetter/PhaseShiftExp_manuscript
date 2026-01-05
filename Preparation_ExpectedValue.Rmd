@@ -1,0 +1,656 @@
+
+# Load packages
+```{r include=FALSE}
+library(tidyverse)
+library(lubridate)
+library(nlme)
+library(ggpubr)
+```
+
+# Read in Data
+```{r include = FALSE}
+Data_O2 <- read_csv("Data/comp_data_mixed_organisms.csv") %>% 
+            dplyr::select(-c(...1))
+Data_calc <- read_csv("Data/comp_data_mixed_organisms_Calci.csv") %>% 
+              dplyr::select(date, Day, Position, Sample_names, Calc_umol_AFDW_mg, TA_umolL,Calc_umol_h_con )
+
+#combine O2 and Calc
+# Calc has four less incubation, as something went wrong there and we excluded them as outliers
+Data_comp_all <- full_join(Data_O2, Data_calc, by= c("date"="date", "day"="Day", "position" = "Position", "fragment_ID" = "Sample_names" ))
+```
+
+-----------# EXCLUDE OUTLIERS
+# Based on graphs below and outcomes of GLMM with expeted values
+# add NA values, so that between two points of this fragment still a correlation can be made
+```{r}
+# set X value to NA, because they are outliers (First calc outliers then O2 outliers)
+Data_comp<- Data_comp_all %>% 
+mutate(Calc_umol_h_con=ifelse(fragment_ID=="MdiB3" & day == 20.0, NA, Calc_umol_h_con),#MdiB3 day 20
+Calc_umol_AFDW_mg=ifelse(fragment_ID=="MdiB3" & day == 20.0, NA, Calc_umol_AFDW_mg),
+TA_umolL=ifelse(fragment_ID=="MdiB3" & day == 20.0, NA, TA_umolL),
+
+Calc_umol_h_con=ifelse(fragment_ID=="XenC3" & day == 32.0, NA, Calc_umol_h_con),#XenC3 day 32
+Calc_umol_AFDW_mg=ifelse(fragment_ID=="XenC3" & day == 32.0, NA, Calc_umol_AFDW_mg),
+TA_umolL=ifelse(fragment_ID=="XenC3" & day == 32.0, NA, TA_umolL),
+
+Calc_umol_h_con=ifelse(fragment_ID=="XenB1" & day == 17.0, NA, Calc_umol_h_con),#XenB1 day 17
+Calc_umol_AFDW_mg=ifelse(fragment_ID=="XenB1" & day == 17.0, NA, Calc_umol_AFDW_mg),
+TA_umolL=ifelse(fragment_ID=="XenB1" & day == 17.0, NA, TA_umolL),
+
+Calc_umol_h_con=ifelse(fragment_ID=="SinB1" & day == 3, NA, Calc_umol_h_con),#SinB1 day 3
+Calc_umol_AFDW_mg=ifelse(fragment_ID=="SinB1" & day == 3, NA, Calc_umol_AFDW_mg),
+TA_umolL=ifelse(fragment_ID=="SinB1" & day == 3, NA, TA_umolL),
+
+Calc_umol_h_con=ifelse(fragment_ID=="SinA3" & day == 20.0, NA, Calc_umol_h_con),#SinA3 day 20
+Calc_umol_AFDW_mg=ifelse(fragment_ID=="SinA3" & day == 20.0, NA, Calc_umol_AFDW_mg),
+TA_umolL=ifelse(fragment_ID=="SinA3" & day == 20.0, NA, TA_umolL),
+
+#Calc_umol_h_con=ifelse(fragment_ID=="CauA4" & day == 2, NA, Calc_umol_h_con),#CauA4 day 2
+#Calc_umol_AFDW_mg=ifelse(fragment_ID=="CauA4" & day == 2, NA, Calc_umol_AFDW_mg),
+#TA_umolL=ifelse(fragment_ID=="CauA4" & day == 2, NA, TA_umolL),
+
+Calc_umol_h_con=ifelse(fragment_ID=="Cau3A1" & day == 25.2, 2.58, Calc_umol_h_con),#Cau3A1 day 25.2 (as we only have to points we give the  outlier the same value as the correct one, similar result in interpolation as if we would give an NA value)
+Calc_umol_AFDW_mg=ifelse(fragment_ID=="Cau3A1" & day == 25.2, 0.05, Calc_umol_AFDW_mg),
+TA_umolL=ifelse(fragment_ID=="Cau3A1" & day == 25.2, NA, TA_umolL),
+
+net_photo_ug_h=ifelse(fragment_ID=="PeyB3" & day == 2, NA, net_photo_ug_h),#PeyB3 day2
+net_photo_h_AFDW=ifelse(fragment_ID=="PeyB3" & day == 2, NA, net_photo_h_AFDW),
+respiration_ug_h=ifelse(fragment_ID=="PeyB3" & day == 2, NA, respiration_ug_h),
+respiration_h_AFDW=ifelse(fragment_ID=="PeyB3" & day == 2, NA, respiration_h_AFDW),
+gross_photo_ug_h=ifelse(fragment_ID=="PeyB3" & day == 2, NA, gross_photo_ug_h),
+gross_photo_h_AFDW=ifelse(fragment_ID=="PeyB3" & day == 2, NA, gross_photo_h_AFDW),
+
+respiration_ug_h=ifelse(fragment_ID=="PeyA1" & day == 4, NA, respiration_ug_h), #PeyA1 day4 resp in minus
+respiration_h_AFDW=ifelse(fragment_ID=="PeyA1" & day == 4, NA, respiration_h_AFDW),
+respiration_ug_h=ifelse(fragment_ID=="PeyA2" & day == 4, NA, respiration_ug_h), #Pey A2 day4 resp in minus
+respiration_h_AFDW=ifelse(fragment_ID=="PeyA2" & day == 4, NA, respiration_h_AFDW),)  
+```
+
+
+# Get single incubations and split up Species
+```{r}
+Xen <- Data_comp %>% filter(Species == "Xen")
+
+Sin <-Data_comp %>% filter(Species == "Sin")
+
+Pey <-Data_comp %>% filter(Species == "Pey")
+
+Cau <- Data_comp%>% filter(Species == "Cau")
+
+Pru <- Data_comp %>% filter(Species == "Pru")
+
+Mdi <- Data_comp %>% filter(Species == "Mdi")
+```
+
+---
+Summing up AFDW corrected values yields wrong result. Sum up non normalized values and then divide by total AFDW of incubation, as is done in the real polyculture measurements
+---
+
+# Check values graphically
+```{r}
+# Xén
+    ggplot(Xen, aes(x=date, y=net_photo_ug_h, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+    
+    ggplot(Xen, aes(x=date, y=respiration_ug_h, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+    
+    ggplot(Xen, aes(x=date, y=gross_photo_ug_h, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+    
+    ggplot(Xen, aes(x=date, y=Calc_umol_h_con, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+
+# Sin 
+    ggplot(Sin, aes(x=date, y=net_photo_ug_h, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+    
+    ggplot(Sin, aes(x=date, y=respiration_ug_h, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+    
+    ggplot(Sin, aes(x=date, y=gross_photo_ug_h, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+    
+    ggplot(Sin, aes(x=date, y=Calc_umol_h_con, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+
+# Pey
+    ggplot(Pey, aes(x=date, y=net_photo_ug_h, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+    
+    ggplot(Pey, aes(x=date, y=respiration_ug_h, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+    
+    ggplot(Pey, aes(x=date, y=gross_photo_ug_h, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+    
+    ggplot(Pey, aes(x=date, y=Calc_umol_h_con, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+
+# Cau
+# Cau is special because new ones are used twice
+    ggplot(Cau, aes(x=date, y=net_photo_ug_h, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+    
+    ggplot(Cau, aes(x=date, y=respiration_ug_h, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+    
+    ggplot(Cau, aes(x=date, y=gross_photo_ug_h, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+    
+    ggplot(Cau, aes(x=date, y=Calc_umol_h_con, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+
+
+# Pru
+    ggplot(Pru, aes(x=date, y=net_photo_ug_h, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+    
+    ggplot(Pru, aes(x=date, y=respiration_ug_h, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+    
+    ggplot(Pru, aes(x=date, y=gross_photo_ug_h, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+    
+    ggplot(Pru, aes(x=date, y=Calc_umol_h_con, color=fragment_ID))+
+    geom_point()+
+    geom_line() 
+  
+# Mdi 
+    ggplot(Mdi, aes(x=date, y=net_photo_ug_h, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+    
+    ggplot(Mdi, aes(x=date, y=respiration_ug_h, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+    
+    ggplot(Mdi, aes(x=date, y=gross_photo_ug_h, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+    
+    ggplot(Mdi, aes(x=date, y=Calc_umol_h_con, color=fragment_ID))+
+    geom_point()+
+    geom_line() 
+```
+
+# delete outdated dataframe
+```{r}
+rm(Data_comp_all)
+```
+
+
+------------------- Get values------------------------
+We are not using linear regression, instead trusting measured values and use point to point method.
+
+# Create FUNCTIONS to get net photosynthesis, respiration, gross photosynthesis and calcification per fragment
+# Where single frag are excluded as outliers or mixed incubations took place after the last single frag incubation we need extra values. Therefore we use rule = 2 in approx function, wherebz the value at the closest data extreme is used.
+```{r}
+#--------------------------- Net Photosynthesis FUNCTION
+Interpolate_netphoto <- function(Data, Sp_dataframe, Sp_row, frag){
+ # get Experiment dates and calculate photosynthesis & respiration per day
+  Data_sub <- Data %>% dplyr::select(date, fragment_ID)
+  
+  # get only rows where e.g. Mdi is included (single and mix) and use only the dates 
+  Data_col <- subset(Data_sub, grepl(Sp_row, Data_sub$fragment_ID))
+  Data_col_date <- unique(Data_col$date)
+  
+  # Create list of fragments and cross all colonies with a date
+  fragment_ID <- frag
+  col_O2 <- cross_df(list(date = Data_col_date, fragment_ID = fragment_ID)) #cross_df cannot handle dates, therefore use character here
+  col_O2$date <- ymd(col_O2$date)
+  
+  rm(Data_sub, Data_col, Data_col_date)
+  
+   # delete NAs in dataframe
+  # lmList does not work if there are NA in used rows
+  col_fin <- Sp_dataframe %>% drop_na(net_photo_ug_h) #%>%  na.omit() 
+  
+  # separate into fragments
+   # interpolate points per day
+  col_group <-col_fin %>%
+              group_by(fragment_ID) %>% 
+              summarize(Net_photo = approx(date, net_photo_ug_h, xout= col_O2$date, rule = 2, method = "linear")$y, date = col_O2$date) %>% 
+              ungroup()
+  
+  return(col_group)
+}
+
+
+#--------------------------- Gross Photosynthesis FUNCTION
+Interpolate_grossphoto <- function(Data, Sp_dataframe, Sp_row, frag){
+ # get Experiment dates and calculate photosynthesis & respiration per day
+  Data_sub <- Data %>% dplyr::select(date, fragment_ID)
+  
+  # get only rows where e.g. Mdi is included (single and mix) and use only the dates 
+  Data_col <- subset(Data_sub, grepl(Sp_row, Data_sub$fragment_ID))
+  Data_col_date <- unique(Data_col$date)
+  
+  # Create list of fragments and cross all colonies with a date
+  fragment_ID <- frag
+  col_O2 <- cross_df(list(date = Data_col_date, fragment_ID = fragment_ID)) #cross_df cannot handle dates, therefore use character here
+  col_O2$date <- ymd(col_O2$date)
+  
+  rm(Data_sub, Data_col, Data_col_date)
+  
+   # delete NAs in dataframe
+  # lmList does not work if there are NA in dataframe
+  col_fin <- Sp_dataframe %>% drop_na(gross_photo_ug_h)
+  
+  # separate into fragments
+   # interpolate points per day
+  col_group <-col_fin %>%
+              group_by(fragment_ID) %>% 
+              summarize(Gross_photo = approx(date, gross_photo_ug_h, xout= col_O2$date, rule=2, method = "linear")$y,
+                       date = col_O2$date) %>% 
+              ungroup()
+  
+  return(col_group)
+}
+
+
+#--------------------------- Respiration FUNCTION
+Interpolate_resp <- function(Data, Sp_dataframe, Sp_row, frag){
+ # get Experiment dates and calculate photosynthesis & respiration per day
+  Data_sub <- Data %>% dplyr::select(date, fragment_ID)
+  
+  # get only rows where e.g. Mdi is included (single and mix) and use only the dates 
+  Data_col <- subset(Data_sub, grepl(Sp_row, Data_sub$fragment_ID))
+  Data_col_date <- unique(Data_col$date)
+  
+  # Create list of fragments and cross all colonies with a date
+  fragment_ID <- frag
+  col_O2 <- cross_df(list(date = Data_col_date, fragment_ID = fragment_ID)) #cross_df cannot handle dates, therefore use character here
+  col_O2$date <- ymd(col_O2$date)
+  
+  rm(Data_sub, Data_col, Data_col_date)
+  
+   # delete NAs in dataframe
+  # lmList does not work if there are NA in dataframe, even if they are not in the chosen columns
+  col_fin <- Sp_dataframe %>% drop_na(respiration_ug_h)
+  
+  # separate into fragments
+   # interpolate points per day
+  col_group <-col_fin %>%
+              group_by(fragment_ID) %>% 
+              summarize(Respiration = approx(date, respiration_ug_h, xout= col_O2$date, rule=2, method = "linear")$y,
+                       date = col_O2$date) %>% 
+              ungroup()
+  
+  return(col_group)
+}
+
+
+#--------------------------- Caclification FUNCTION
+Interpolate_calc <- function(Data, Sp_dataframe, Sp_row, frag){
+ # get Experiment dates and calculate photosynthesis & respiration per day
+  Data_sub <- Data %>% dplyr::select(date, fragment_ID)
+  
+  # get only rows where e.g. Mdi is included (single and mix) and use only the dates 
+  Data_col <- subset(Data_sub, grepl(Sp_row, Data_sub$fragment_ID))
+  Data_col_date <- unique(Data_col$date)
+  
+  # Create list of fragments and cross all colonies with a date
+  fragment_ID <- frag
+  col_O2 <- cross_df(list(date = Data_col_date, fragment_ID = fragment_ID)) #cross_df cannot handle dates, therefore use character here
+  col_O2$date <- ymd(col_O2$date)
+  
+  rm(Data_sub, Data_col, Data_col_date)
+  
+   # delete NAs in dataframe
+  # lmList does not work if there are NA in dataframe, even if they are not in the chosen columns
+  col_fin <- Sp_dataframe %>% drop_na(Calc_umol_h_con)
+  
+  # separate into fragments
+   # interpolate points per day
+  col_group <-col_fin %>%
+              group_by(fragment_ID) %>% 
+              summarize(Calcification = approx(date,Calc_umol_h_con, xout= col_O2$date, rule=2, method = "linear")$y,
+                       date = col_O2$date) %>% 
+              ungroup()
+  
+  return(col_group)
+}
+
+```
+
+# Use function to get the interpolated variables
+```{r include=FALSE}
+Data_interpol <- Data_comp %>%  mutate(date= as.character(date)) # change date to charcater format as correct date format can not be handled by cross_df
+
+# delete unnecessary NA rows for O2
+Data_interpol <- Data_interpol %>% drop_na(net_photo_ug_h)
+
+# delete unnecessary NA rows for calc
+Data_interpol_calc <- Data_interpol %>% drop_na(Calc_umol_h_con)
+
+
+#Mdi
+frag <- unique(as.factor(Mdi$fragment_ID))
+Mdi_net <- Interpolate_netphoto(Data_interpol, Mdi, "Mdi", frag)
+Mdi_gross <- Interpolate_grossphoto(Data_interpol, Mdi, "Mdi", frag)
+Mdi_resp <- Interpolate_resp(Data_interpol, Mdi, "Mdi", frag)
+Mdi_calc <- Interpolate_calc(Data_interpol_calc, Mdi, "Mdi", frag)
+
+#Pru
+frag <- unique(as.factor(Pru$fragment_ID))
+Pru_net <- Interpolate_netphoto(Data_interpol, Pru, "Pru", frag)
+Pru_gross <- Interpolate_grossphoto(Data_interpol, Pru, "Pru", frag)
+Pru_resp <- Interpolate_resp(Data_interpol, Pru, "Pru", frag)
+Pru_calc <- Interpolate_calc(Data_interpol_calc, Pru, "Pru", frag)
+
+#Pey
+frag <- unique(as.factor(Pey$fragment_ID))
+Pey_net <- Interpolate_netphoto(Data_interpol, Pey, "Pey", frag)
+Pey_gross <- Interpolate_grossphoto(Data_interpol, Pey, "Pey", frag)
+Pey_resp <- Interpolate_resp(Data_interpol, Pey, "Pey", frag)
+Pey_calc <- Interpolate_calc(Data_interpol_calc, Pey, "Pey", frag)
+
+#Cau is special, because new Cau (Cau2) has been used from 02.05.2021 onward and then a third Cau later on
+# For the first Cau we cannot use interpolation, as we only have one point to use, therefore we treat it separately
+
+# there are no NA in Cau therefore we can just use Data_interpol and do not need Data_interpole_calc in addition
+# Get three Caus seperatly
+Data_interpol_Cau1 <- Data_interpol %>% subset(date < "2021-05-02")  
+Data_interpol_Cau2 <- Data_interpol %>% subset(date >= "2021-05-02" & date < "2021-05-18") 
+Data_interpol_Cau3 <- Data_interpol %>% subset(date >= "2021-05-18")  
+# Take timeframe for each Cau fragment seperatly
+Cau_first <- Cau %>% subset(date < "2021-05-02")
+Cau_second <- Cau %>% subset(date >= "2021-05-02" & date < "2021-05-18")
+Cau_third <- Cau %>% subset(date >= "2021-05-18")
+
+# 'Interpolate' for Cau 1
+  Data_sub <- Data_interpol_Cau1 %>% dplyr::select(date, fragment_ID) # get Experiment dates for Cau 1
+  
+  # get only rows where e.g. Cau is included (single and mix) and use only the dates 
+  Data_col <- subset(Data_sub, grepl("Cau", Data_sub$fragment_ID))
+  Data_col_date <- unique(Data_col$date)
+  
+  # Create list of fragments and cross all colonies with a date
+  fragment_ID <- unique(as.factor(Cau_first$fragment_ID))
+  col_O2 <- cross_df(list(date = Data_col_date, fragment_ID = fragment_ID)) #cross_df cannot handle dates, therefore use character here
+  col_O2$date <- ymd(col_O2$date)
+  rm(Data_sub, Data_col, Data_col_date)
+  
+  # get values
+  Cau_first_values <- Cau_first %>% dplyr::select(fragment_ID, net_photo_ug_h, gross_photo_ug_h, respiration_ug_h, Calc_umol_h_con) %>% 
+    dplyr::rename(Net_photo = net_photo_ug_h, 
+    Gross_photo = gross_photo_ug_h,
+    Respiration = respiration_ug_h,
+    Calcification = Calc_umol_h_con)
+  
+  # get productivity values per day
+Cau_first_all <- left_join(col_O2, Cau_first_values, by= c("fragment_ID")) 
+
+
+# Interpolate for Cau 2
+frag <- unique(as.factor(Cau_second$fragment_ID))
+Cau_net_2 <- Interpolate_netphoto(Data_interpol_Cau2, Cau_second, "Cau", frag)
+Cau_gross_2 <- Interpolate_grossphoto(Data_interpol_Cau2, Cau_second, "Cau", frag)
+Cau_resp_2 <- Interpolate_resp(Data_interpol_Cau2, Cau_second, "Cau", frag)
+Cau_calc_2 <- Interpolate_calc(Data_interpol_Cau2, Cau_second, "Cau", frag)
+
+# Interpolate for Cau 3
+frag <- unique(as.factor(Cau_third$fragment_ID))
+Cau_net_3 <- Interpolate_netphoto(Data_interpol_Cau3, Cau_third, "Cau", frag)
+Cau_gross_3 <- Interpolate_grossphoto(Data_interpol_Cau3, Cau_third, "Cau", frag)
+Cau_resp_3 <- Interpolate_resp(Data_interpol_Cau3, Cau_third, "Cau", frag)
+Cau_calc_3 <- Interpolate_calc(Data_interpol_Cau3, Cau_third, "Cau", frag)
+
+#Xen
+frag <- unique(as.factor(Xen$fragment_ID))
+Xen_net <- Interpolate_netphoto(Data_interpol, Xen, "Xen", frag)
+Xen_gross <- Interpolate_grossphoto(Data_interpol, Xen, "Xen", frag)
+Xen_resp <- Interpolate_resp(Data_interpol, Xen, "Xen", frag)
+Xen_calc <- Interpolate_calc(Data_interpol_calc, Xen, "Xen", frag)
+
+#Sin
+frag <- unique(as.factor(Sin$fragment_ID))
+Sin_net <- Interpolate_netphoto(Data_interpol, Sin, "Sin", frag)
+Sin_gross <- Interpolate_grossphoto(Data_interpol, Sin, "Sin", frag)
+Sin_resp <- Interpolate_resp(Data_interpol, Sin, "Sin", frag)
+Sin_calc <- Interpolate_calc(Data_interpol_calc, Sin, "Sin", frag)
+
+
+# combine all
+Net_all <- rbind(Mdi_net, Pru_net, Pey_net, Xen_net, Sin_net, Cau_net_2, Cau_net_3)
+Gross_all <- rbind(Mdi_gross, Pru_gross, Pey_gross, Xen_gross, Sin_gross, Cau_gross_2, Cau_gross_3)
+Resp_all <- rbind(Mdi_resp, Pru_resp, Pey_resp, Xen_resp, Sin_resp, Cau_resp_2, Cau_resp_3)
+Calc_all <- rbind(Mdi_calc, Pru_calc, Pey_calc, Xen_calc, Sin_calc, Cau_calc_2, Cau_calc_3)
+
+
+# get unique rows
+Net_all <- unique(Net_all)
+Gross_all <- unique(Gross_all)
+Resp_all <- unique(Resp_all)
+Calc_all <- unique(Calc_all)
+
+Data_combined <- full_join(Net_all, full_join(Gross_all, full_join(Resp_all, Calc_all)))
+
+# Add Cau 1
+Data_combined_all <- rbind(Data_combined, Cau_first_all)
+```
+
+
+```{r}
+# check if values are correct
+  ggplot(Mdi_net, aes(x=date, y=Net_photo, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+
+  ggplot(Mdi_gross, aes(x=date, y=Gross_photo, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+ 
+  ggplot(Mdi_resp, aes(x=date, y=Respiration, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+  
+  ggplot(Mdi_calc, aes(x=date, y=Calcification, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+  
+  ggplot(Cau_net_3, aes(x=date, y=Net_photo, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+
+  ggplot(Cau_gross_2, aes(x=date, y=Gross_photo, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+ 
+  ggplot(Cau_resp_2, aes(x=date, y=Respiration, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+  
+  ggplot(Cau_calc_2, aes(x=date, y=Calcification, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+  
+   ggplot(Cau_calc_3, aes(x=date, y=Calcification, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+   
+  ggplot(Cau_first_all, aes(x=date, y=Calcification, color=fragment_ID))+
+    geom_point()+
+    geom_line()
+```
+
+```{r}
+#delete unnecessary data
+rm(Cau_calc_2, Cau_calc_3, Cau_first, Cau_second, Cau_third, Cau_gross_2, Cau_gross_3, Cau_net_2, Cau_net_3, Cau_resp_2, Cau_resp_3, Mdi_calc, Mdi_gross,Mdi_net, Mdi_resp, Pru_calc, Pru_gross, Pru_net, Pru_resp, Pey_calc, Pey_gross, Pey_net, Pey_resp, Xen_calc, Xen_gross, Xen_net, Xen_resp, Sin_calc, Sin_gross, Sin_net, Sin_resp, Cau, Pru, Mdi, Pey, Xen, Sin, Calc_all, Gross_all, Net_all, Resp_all, Data_O2, frag, fragment_ID, Interpolate_calc, Interpolate_grossphoto, Interpolate_netphoto, Interpolate_resp, Data_interpol,Data_interpol_calc, Data_interpol_Cau1, Data_interpol_Cau2, Data_interpol_Cau3, Cau_first_all, Cau_first_values, col_O2, Data_calc) 
+```
+
+------------------- Get Expected values per combination ----------------------------
+# Get expected net photosynthesis per combination of fragments per day
+```{r}
+# Net photo
+# get combination and date from the experiment
+combi <- Data_comp %>%  dplyr::select(date, fragment_ID)
+
+# run loop to get expected net photosynthesis for each row separatly
+combi$exp_net_photo_ug_h <- NA
+
+for(i in 1:nrow(combi)){
+  Target <- strsplit(as.character(combi$fragment_ID[i]),"_")[[1]]
+  Date <- combi$date[i]
+  combi$exp_net_photo_ug_h[i] <- sum(Data_combined_all[(Data_combined_all$fragment_ID %in% Target) & (Data_combined_all$date == Date), "Net_photo"])
+}
+
+Data_all_net <- left_join(Data_comp, combi, by = c("date" = "date", "fragment_ID" = "fragment_ID")) 
+
+rm(combi, Date, i, Target)
+```
+
+# Get expected respiration per combination of fragments per day
+```{r}
+# Respiration
+# get combination and date from the experiment
+combi <- Data_comp %>%  dplyr::select(date, fragment_ID)
+
+# run loop to get expected respiration  for each row separatly
+combi$exp_respiration_ug_h <- NA
+
+for(i in 1:nrow(combi)){
+  Target <- strsplit(as.character(combi$fragment_ID[i]),"_")[[1]]
+  Date <- combi$date[i]
+  combi$exp_respiration_ug_h[i] <- sum(Data_combined_all[(Data_combined_all$fragment_ID %in% Target) & (Data_combined_all$date == Date), "Respiration"])
+}
+
+Data_all_net_respiration <- left_join(Data_all_net, combi, by = c("date" = "date", "fragment_ID" = "fragment_ID")) 
+
+rm(combi, Date, i, Target)
+```
+
+# Get expected gross photosynthesis per combination of fragments per day
+```{r}
+# Gross photo
+# get combination and date from the experiment
+combi <- Data_comp %>%  dplyr::select(date, fragment_ID)
+
+# run loop to get expected gross photosynthesis for each row separatly
+combi$exp_gross_photo_ug_h <- NA
+
+for(i in 1:nrow(combi)){
+  Target <- strsplit(as.character(combi$fragment_ID[i]),"_")[[1]]
+  Date <- combi$date[i]
+  combi$exp_gross_photo_ug_h[i] <- sum(Data_combined_all[(Data_combined_all$fragment_ID %in% Target) & (Data_combined_all$date == Date), "Gross_photo"])
+}
+
+Data_all_net_resp_gross <- left_join(Data_all_net_respiration, combi, by = c("date" = "date", "fragment_ID" = "fragment_ID")) 
+
+rm(combi, Date, i, Target, Data_all_net)
+```
+
+# Get expected calcification per combination of fragments per day
+```{r}
+#Calcification
+# get combination and date from the experiment
+combi <- Data_comp %>%  dplyr::select(date, fragment_ID)
+
+# run loop to get expected gross photosynthesis for each row separatly
+combi$exp_calc_umol_h_con <- NA
+
+for(i in 1:nrow(combi)){
+  Target <- strsplit(as.character(combi$fragment_ID[i]),"_")[[1]]
+  Date <- combi$date[i]
+  combi$exp_calc_umol_h_con[i] <- sum(Data_combined_all[(Data_combined_all$fragment_ID %in% Target) & (Data_combined_all$date == Date), "Calcification"])
+}
+
+Data_all_net_resp_gross_calc <- left_join(Data_all_net_resp_gross, combi, by = c("date" = "date", "fragment_ID" = "fragment_ID"))
+
+Data_all_net_resp_gross_calc$exp_calc_umol_h_con <- round(Data_all_net_resp_gross_calc$exp_calc_umol_h_con,5)
+
+rm(combi, Date, i, Target, Data_all_net_respiration, Data_all_net_resp_gross, Data_comp_all)
+```
+
+
+# divide by toal AFDW of 'theoretical/expected' incubation
+```{r include = FALSE}
+Data_combined_AFDW <- Data_all_net_resp_gross_calc
+
+# get rounded values
+Data_combined_AFDW$exp_net_AFDW <- round(Data_combined_AFDW$exp_net_photo_ug_h / Data_combined_AFDW$AFDW ,5)
+Data_combined_AFDW$exp_gross_AFDW <- round(Data_combined_AFDW$exp_gross_photo_ug_h / Data_combined_AFDW$AFDW,5)
+Data_combined_AFDW$exp_resp_AFDW <- round(Data_combined_AFDW$exp_respiration_ug_h / Data_combined_AFDW$AFDW,5)
+Data_combined_AFDW$exp_calc_AFDW <- round(Data_combined_AFDW$exp_calc_umol_h_con / Data_combined_AFDW$AFDW,5)
+
+rm(Data_all_net_resp_gross_calc, Data_combined, Data_combined_all)
+```
+
+# Export file with all expected values 
+```{r}
+write.csv(Data_combined_AFDW, file = "Data/ExpectedValues_percombination.csv")
+```
+
+---------
+Make one Quality assessment graph: Correlation productivity and AFDW
+---------
+```{r}
+# get single fragment dataframe without outliers
+Single <- Data_combined_AFDW %>%  filter(Category == "single")
+
+s_net <- ggplot(Single, aes(x = AFDW, y = net_photo_ug_h, color = Species)) +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE)+
+  stat_cor(method = "pearson", p.accuracy = 0.001, r.accuracy = 0.01, size= 4)+
+  ylab(expression(paste("Net photosynthesis (μg O "[2]," h" ^-1,")"))) +
+  xlab(expression(paste("AFDW"," [mg]")))
+  
+
+s_res <- ggplot(Single, aes(x = AFDW, y = respiration_ug_h, color = Species)) +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE)+
+  stat_cor(method = "pearson", p.accuracy = 0.001, r.accuracy = 0.01, size= 4)+
+  ylab(expression(paste("Respirationg (μg O "[2]," h" ^-1,")"))) +
+  xlab(expression(paste("AFDW"," [mg]")))
+
+s_gross <- ggplot(Single, aes(x = AFDW, y = gross_photo_ug_h, color = Species)) +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE)+
+  stat_cor(method = "pearson", p.accuracy = 0.001, r.accuracy = 0.01, size= 4)+
+  ylab(expression(paste("Gross photosynthesis (μg O "[2]," h" ^-1,")"))) + 
+  xlab(expression(paste("AFDW"," [mg]")))
+
+# Calcification correlation AFDW
+s_calc <- ggplot(Single, aes(x = AFDW, y = Calc_umol_h_con, color = Species)) +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE)+
+  stat_cor(method = "pearson", p.accuracy = 0.001, r.accuracy = 0.01, size= 4)+
+   ylab(expression(paste("Calcification (µmol CaCO"[3]," h" ^-1,")"))) +
+  xlab(expression(paste("AFDW"," [mg]")))
+ 
+  
+  # Make one graph
+arranged_single <- ggarrange(
+          s_net, s_res, s_gross, s_calc,
+          labels = c("a)", "b)", "c)", "d)"),
+          label.x = 0,
+          label.y = 0.95,
+          common.legend = TRUE,
+          legend = "bottom",
+          ncol = 2, nrow =2,
+          hjust = -0.5,
+          vjust = 0)
+
+ggsave("Graphs/Single_Qualitycheck_AFDW.png", width=12, height= 10, limitsize=FALSE, dpi= 700, arranged_single)
+  
+```

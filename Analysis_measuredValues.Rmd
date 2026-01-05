@@ -1,0 +1,479 @@
+# Load packages
+```{r include=FALSE}
+library(tidyverse)
+library(lubridate)
+library(ggpubr)
+library(patchwork)
+library(nlme)
+library(multcomp)
+library(car) #for the levene Test
+library(officer) #word tables
+library(flextable)
+library(broom)
+
+```
+
+# Load Data
+```{r}
+Data <- read_csv(file = "Data/ExpectedValues_percombination.csv") %>% 
+              dplyr::select(-c("...1")) %>% 
+              mutate(Species = as.factor(Species)) %>% 
+              mutate(fragment_ID = as.factor(fragment_ID)) 
+  
+#str(Data)
+
+#remove two outliers
+Data<- Data %>% 
+mutate(
+Calc_umol_h_con=ifelse(fragment_ID=="CauA4" & day == 2, NA, Calc_umol_h_con),#CauA4 day 2
+Calc_umol_AFDW_mg=ifelse(fragment_ID=="CauA4" & day == 2, NA, Calc_umol_AFDW_mg),
+TA_umolL=ifelse(fragment_ID=="CauA4" & day == 2, NA, TA_umolL))
+```
+
+# Splitting dataframe in useful groups
+```{r}
+# create extra column
+Data$species_all <- Data$fragment_ID
+
+Data$species_all <- Data$species_all %<>%  gsub("A1", "", .) %>% gsub("A2", "", .) %>% gsub("A3", "",.)%>% gsub("A4", "",.)%>% gsub("B1", "", .) %>% gsub("B2", "", .) %>% gsub("B3", "", .)%>% gsub("B4", "",.)%>% gsub("C1", "", .) %>% gsub("C2", "", .) %>% gsub("C3", "", .) %>% gsub("C4", "",.) %>% gsub('[[:digit:]]+', '',.)
+
+# Splitting dataframe
+single_NA <- Data %>%  filter(Category == "single")
+mac_soft <- Data %>%  filter(Category == "mac_soft")
+stony_dom_m <- Data %>%  filter(Category == "stony_dom_m")
+stony_dom_s <- Data %>%  filter(Category == "stony_dom_s")
+soft_dom <- Data %>%  filter(Category == "soft_dom")
+mac_dom<- Data %>%  filter(Category == "mac_dom")
+triple <- Data %>%  filter(Category == "triple")
+biomass <- Data %>%  filter(Category == "biomass")
+
+all_dom <- Data %>%  filter(Category == "stony_dom_s" | Category == "stony_dom_m" | Category == "soft_dom" | Category == "mac_dom")
+stony_dom <- Data %>%  filter(Category == "stony_dom_s" | Category == "stony_dom_m")
+Algae <- Data %>%  filter(Category == "stony_dom_m" | Category == "mac_dom")
+Soft <- Data %>%  filter(Category == "stony_dom_s" | Category == "soft_dom")
+single_biomass <- Data %>%  filter(Category == "single_NA" | Category == "biomass")
+triple_mac_soft <- Data %>% filter(Category == "triple" | Category == "mac_soft")
+```
+
+#Get PAM data
+
+# Load Data and split in Mix groups
+```{r include = FALSE}
+PAM <- read_csv(file = "Data/PAM/PAM_final.csv") %>% 
+        mutate(Sample = as.factor(Sample)) %>% 
+        mutate(Measurement = as.factor(Measurement)) %>% 
+        mutate(Mix = as.factor(Mix))
+
+# look at levels of Mix
+levels(PAM$Mix)
+
+Single_PAM <- PAM %>%  filter(Category == "Single") %>% droplevels()
+
+# use only data points after 120 minutes
+Single_PAM <- Single_PAM %>% filter(Measurement == 2)
+
+# get mean PAM per fragment measurement 
+PAM_all_out <- Single_PAM %>% group_by(Date, Measurement, Sample) %>%  mutate(meanYII = round(mean(YII),3),                                                                       sdYII = round (sd(YII),3), ID = row_number())
+
+# Delete rows which are triple as only mean YII is necessary ones per fragment
+PAM_all_single <- PAM_all_out %>% filter(ID == 1) %>% dplyr::select(Date, Measurement, Sample, Colony, Species, Day, Position, Mix_alphabetic_order,CoralID, Sal, Temp.y, O2..mg.l..start, Gain, Category, Mix, meanYII, sdYII,ID) 
+```
+
+
+
+
+
+#------------------------------------- RESULT SECTION ----------------------------------#
+-------------### Four Single Fragment Graphs in one ###---------------------------
+#summary statistics
+```{r}
+descriptive <- single_NA %>%  group_by(Species) %>%
+    summarise(
+      mean_net = round(mean(net_photo_h_AFDW, na.rm = T),4),                                                   
+      sd_net = round(sd(net_photo_h_AFDW, na.rm = T),4),
+      mean_resp = round(mean(respiration_h_AFDW, na.rm = T),4),
+      sd_resp = round(sd(respiration_h_AFDW, na.rm = T),4),
+      mean_gross = round(mean(gross_photo_h_AFDW, na.rm = T),4),
+      sd_gross = round(sd(gross_photo_h_AFDW, na.rm = T),4),
+      mean_calc = round(mean(Calc_umol_AFDW_mg, na.rm = T),4),
+      sd_calc = round(sd(Calc_umol_AFDW_mg, na.rm = T),4))
+
+write.table(descriptive, file = "Graphs/descriptive_single.csv", sep = ",")
+```
+
+# get AFDW overview (Cau special case as it was replaced several times....mentioned in manuscript)
+```{r}
+AFDW <- single_NA
+AFDW$time <- NA
+AFDW <- AFDW %>% mutate(time= case_when(
+                                day == 1.0 ~ "1",
+                                day== 2.0 ~ "1",
+                                day==3.0 ~ "1",
+                                day== 4.0 ~ "1",
+                                day== 10.2 ~ "1",
+                                day== 17.0 ~ "2",
+                                day==18.0 ~ "2",
+                                day== 19.0 ~ "2",
+                                day== 20.0 ~ "2",
+                                day== 25.2 ~ "2",
+                                day==32.0 ~ "3",
+                                day== 34.0 ~ "3",
+                                day==35.0 ~ "3",
+                                day== 36.0 ~ "3")) %>% 
+  drop_na(time)
+
+
+ggplot(AFDW, aes(x= time, y=AFDW, color= Species))+
+  geom_violin()
+
+
+descriptive_AFDW <- AFDW %>%  group_by(Species, time) %>%
+    summarise(
+      mean_AFDW = round(mean(AFDW),2),                                                   
+      sd_AFDW = round(sd(AFDW),2))
+
+```
+
+
+Exclude NA from further analysis
+```{r}
+single_c <- single_NA %>% drop_na(Calc_umol_AFDW_mg)
+single <- single_NA %>%drop_na(net_photo_h_AFDW)
+single_resp <- single_NA %>%drop_na(respiration_h_AFDW)
+```
+
+#ANOVA (fragment ID as random factor)
+```{r}
+# apply factor again otherwise glht() crashes
+# assign levels here so significant letters align with graph later
+single$Species <- factor(single$Species, levels= c("Mdi", "Pru", "Xen","Sin","Pey","Cau"))
+single_c$Species <- factor(single_c$Species, levels= c("Mdi", "Pru","Xen","Sin","Pey","Cau"))
+single_resp$Species <- factor(single_resp$Species, levels= c("Mdi", "Pru", "Xen","Sin","Pey","Cau"))
+PAM_all_single$Species <- factor(PAM_all_single$Species, levels = c("Mdi", "Pru", "Xen","Sin","Pey","Cau"))
+
+# Net
+mod_frag_n <- lme(log(net_photo_h_AFDW) ~ Species, random= ~1|fragment_ID, data=single) #log transformed
+summary(mod_frag_n)
+anova(mod_frag_n)
+posthoc_n <- glht(mod_frag_n,linfct=mcp(Species="Tukey"),test= adjusted("bonfer"))
+posthoc_n_sum <-summary(posthoc_n)
+
+# extracting the compact letter display for the graph below an
+cld_n <- cld(posthoc_n)
+cld_n_letters <- cld_n$mcletters$Letters
+
+# Resp
+mod_frag_r <- lme(respiration_h_AFDW ~ Species, random= ~1|fragment_ID, data=single_resp)
+summary(mod_frag_r)
+anova(mod_frag_r)
+posthoc_r <- glht(mod_frag_r,linfct=mcp(Species="Tukey"),test= adjusted("bonfer"))
+posthoc_r_sum <-summary(posthoc_r)
+
+
+# extracting the compact letter display for the graph below an
+cld_r <- cld(posthoc_r)
+cld_r_letters <- cld_r$mcletters$Letters
+
+# Gross
+mod_frag_g <- lme(log(gross_photo_h_AFDW) ~ Species, random= ~1|fragment_ID, data=single) #log transformed
+summary(mod_frag_g)
+anova(mod_frag_g)
+posthoc_g <- glht(mod_frag_g,linfct=mcp(Species="Tukey"),test= adjusted("bonfer"))
+posthoc_g_sum <-summary(posthoc_g)
+
+# extracting the compact letter display for the graph below an
+cld_g <- cld(posthoc_g)
+cld_g_letters <- cld_g$mcletters$Letters
+
+# Calc
+mod_frag_c <- lme(Calc_umol_AFDW_mg ~ Species, random = ~1|fragment_ID, data=single_c)
+summary(mod_frag_c)
+anova(mod_frag_c)
+posthoc_c <- glht(mod_frag_c,linfct=mcp(Species="Tukey"),test= adjusted("bonfer"))
+posthoc_c_sum <-summary(posthoc_c)
+
+# extracting the compact letter display for the graph below an
+cld_c <- cld(posthoc_c)
+cld_c_letters <- cld_c$mcletters$Letters
+
+
+# YII
+mod_frag_y <- lme(meanYII ~ Species, random = ~1|Sample, data=PAM_all_single)
+summary(mod_frag_y)
+anova(mod_frag_y)
+posthoc_y <- glht(mod_frag_y,linfct=mcp(Species="Tukey"),test= adjusted("bonfer"))
+posthoc_y_sum <-summary(posthoc_y)
+
+# extracting the compact letter display for the graph below an
+cld_y <- cld(posthoc_y)
+cld_y_letters <- cld_y$mcletters$Letters
+```
+
+#check model assumptions by checking residuals
+```{r}
+shapiro.test(resid(mod_frag_n)) 
+leveneTest(residuals(mod_frag_n)~single$Species)
+bartlett.test(residuals(mod_frag_n)~single$Species)
+hist(resid(mod_frag_n))
+qqnorm(resid(mod_frag_n))
+qqline(resid(mod_frag_n))
+plot(resid(mod_frag_n)~fitted(mod_frag_n))
+
+
+shapiro.test(resid(mod_frag_r)) 
+leveneTest(residuals(mod_frag_r)~single_resp$Species)
+hist(resid(mod_frag_r))
+qqnorm(resid(mod_frag_r))
+qqline(resid(mod_frag_r))
+plot(resid(mod_frag_r)~fitted(mod_frag_r))
+
+shapiro.test(resid(mod_frag_g)) 
+leveneTest(residuals(mod_frag_g)~single$Species)
+hist(resid(mod_frag_g))
+qqnorm(resid(mod_frag_g))
+qqline(resid(mod_frag_g))
+plot(resid(mod_frag_g)~fitted(mod_frag_g))
+
+
+single_c$resid_c <- resid(mod_frag_c) 
+shapiro.test(resid(mod_frag_c))
+leveneTest(residuals(mod_frag_c)~single_c$Species)
+hist(resid(mod_frag_c))
+qqnorm(resid(mod_frag_c))
+qqline(resid(mod_frag_c))
+plot(resid(mod_frag_c)~fitted(mod_frag_c))
+
+
+PAM_all_single$resid_y <- resid(mod_frag_y) 
+shapiro.test(resid(mod_frag_y))
+leveneTest(residuals(mod_frag_y)~PAM_all_single$Species)
+hist(resid(mod_frag_y))
+qqnorm(resid(mod_frag_y))
+qqline(resid(mod_frag_y))
+plot(resid(mod_frag_y)~fitted(mod_frag_y))
+
+```
+
+# get tables for supplements
+```{r}
+#Net
+# --- Extract summary as a clean data frame ---
+posthoc_df_n <- data.frame(
+  Comparison = names(posthoc_n_sum$test$coefficients),
+  Estimate   = round(posthoc_n_sum$test$coefficients,2),
+  Std_Error  = round(posthoc_n_sum$test$sigma,2),
+  z_value    = round(posthoc_n_sum$test$tstat,1),
+  p_value    = round(posthoc_n_sum$test$pvalues,3)
+)
+
+# --- Create Word table ---
+ft <- flextable(posthoc_df_n)
+
+doc <- read_docx() %>%
+  body_add_par("Post-hoc Tukey Test (Bonferroni-adjusted)", style = "heading 1") %>%
+  body_add_flextable(ft)
+
+# save it
+print(doc, target = "Graphs/posthoc_n_sum.docx")
+
+
+#Resp
+# --- Extract summary as a clean data frame ---
+posthoc_df_r <- data.frame(
+  Comparison = names(posthoc_r_sum$test$coefficients),
+  Estimate   = round(posthoc_r_sum$test$coefficients,2),
+  Std_Error  = round(posthoc_r_sum$test$sigma,2),
+  z_value    = round(posthoc_r_sum$test$tstat,1),
+  p_value    = round(posthoc_r_sum$test$pvalues,3)
+)
+
+# --- Create Word table ---
+ft <- flextable(posthoc_df_r)
+
+doc <- read_docx() %>%
+  body_add_par("Post-hoc Tukey Test (Bonferroni-adjusted)", style = "heading 1") %>%
+  body_add_flextable(ft)
+
+# save it
+print(doc, target = "Graphs/posthoc_r_sum.docx")
+
+
+#Gross
+# --- Extract summary as a clean data frame ---
+posthoc_df_g <- data.frame(
+  Comparison = names(posthoc_g_sum$test$coefficients),
+  Estimate   = round(posthoc_g_sum$test$coefficients,2),
+  Std_Error  = round(posthoc_g_sum$test$sigma,2),
+  z_value    = round(posthoc_g_sum$test$tstat,1),
+  p_value    = round(posthoc_g_sum$test$pvalues,3)
+)
+
+# --- Create Word table ---
+ft <- flextable(posthoc_df_g)
+
+doc <- read_docx() %>%
+  body_add_par("Post-hoc Tukey Test (Bonferroni-adjusted)", style = "heading 1") %>%
+  body_add_flextable(ft)
+
+# save it
+print(doc, target = "Graphs/posthoc_g_sum.docx")
+
+
+#Calc
+# --- Extract summary as a clean data frame ---
+posthoc_df_c <- data.frame(
+  Comparison = names(posthoc_c_sum$test$coefficients),
+  Estimate   = round(posthoc_c_sum$test$coefficients,2),
+  Std_Error  = round(posthoc_c_sum$test$sigma,2),
+  z_value    = round(posthoc_c_sum$test$tstat,1),
+  p_value    = round(posthoc_c_sum$test$pvalues,3)
+)
+
+# --- Create Word table ---
+ft <- flextable(posthoc_df_c)
+
+doc <- read_docx() %>%
+  body_add_par("Post-hoc Tukey Test (Bonferroni-adjusted)", style = "heading 1") %>%
+  body_add_flextable(ft)
+
+# save it
+print(doc, target = "Graphs/posthoc_c_sum.docx")
+
+
+
+#YII
+# --- Extract summary as a clean data frame ---
+posthoc_df_y <- data.frame(
+  Comparison = names(posthoc_y_sum$test$coefficients),
+  Estimate   = round(posthoc_y_sum$test$coefficients,2),
+  Std_Error  = round(posthoc_y_sum$test$sigma,2),
+  z_value    = round(posthoc_y_sum$test$tstat,1),
+  p_value    = round(posthoc_y_sum$test$pvalues,3)
+)
+
+# --- Create Word table ---
+ft <- flextable(posthoc_df_y)
+
+doc <- read_docx() %>%
+  body_add_par("Post-hoc Tukey Test (Bonferroni-adjusted)", style = "heading 1") %>%
+  body_add_flextable(ft)
+
+# save it
+print(doc, target = "Graphs/posthoc_y_sum.docx")
+```
+
+
+
+# For one page
+```{r}
+ theme <- theme_classic() +
+          theme(legend.position = "none",
+          plot.margin = unit(c(t=0.5,r=0,b=0.5,l=0), "cm"),
+          axis.text.x = element_blank(),
+          axis.title.x=element_blank(),
+          axis.text.y = element_text(size = 13, vjust = 0.5, color = "black"),
+          axis.title.y =element_text(hjust = 0.5, size=13,face="bold",margin=margin(t=0,r=5,b=0,l=20)))
+
+
+ theme2 <- theme_classic() +
+          theme(legend.position = "none",
+          plot.margin = unit(c(t=0.5,r=0,b=0.5,l=0), "cm"),
+          axis.text.x = element_text(size = 13, color = "black", face= "italic", angle = 45, hjust= 1),
+          axis.title.x=element_blank(),
+          axis.text.y = element_text(size = 13, vjust = 0.5, color = "black"),
+          axis.title.y =element_text(hjust = 0.5, size=13,face="bold",margin=margin(t=0,r=5,b=0,l=20)))
+
+  theme3 <- theme_classic() +
+          theme(legend.position = "none",
+          plot.margin = unit(c(t=0.5,r=0,b=0.5,l=0), "cm"),
+          axis.text.x = element_blank(),
+          axis.title.x=element_blank(),
+          axis.text.y = element_text(size = 13, vjust = 0.5, color = "black"),
+          axis.title.y =element_text(hjust = 0.5, size=13,face="bold",margin=margin(t=0,r=10,b=0,l=20)))
+
+colour_s= c("Cau"="#669900", "Pey"= "#339966", "Mdi"="#006699", "Pru"="#3399FF", "Xen" = "#993399", "Sin" = "#CC33FF")
+
+################################ per species################################################
+n <- ggplot(single, aes(x = Species, y = net_photo_h_AFDW)) +
+  geom_boxplot(lwd=1, outlier.shape = NA) +
+  geom_jitter(aes(colour = Species), size = 0.6, width = 0.2) +
+  ylab(expression(atop(bold("Net photosynthesis"), paste("(μg O"[2]," mg AFDW" ^-1," h" ^-1,")")))) +
+  scale_y_continuous(limits = c(-2, 50), breaks = seq(0, 50, by = 10))+
+  scale_x_discrete("Species", labels = c("Cau"="Cau", "Pey"="Pey", "Mdi"="Mon", "Pru"="Por","Xen"="Xen", "Sin"="Scl"))+
+  scale_colour_manual(values = colour_s)+
+  geom_vline(xintercept = c(2.5,4.5), linetype = "dashed")+
+  annotate("text", x= c(1.5,3.5,5.5), y= -2, label = c("Stony corals ","Soft corals", "Macroalgae"), size = 4.5)+
+  annotate("text", x= c(1,2,3,4,5,6), y= 50, label = cld_n_letters, size= 5)+
+  theme
+ 
+        
+
+r<-ggplot(single_resp, aes(Species, y = respiration_h_AFDW)) +
+  geom_boxplot(lwd=1, outlier.shape = NA) +
+  geom_jitter(aes(colour = Species), size = 0.6, width = 0.2) +
+  ylab(expression(atop(bold("Respiration"), paste("(μg O"[2]," mg AFDW" ^-1," h" ^-1,")")))) +
+ scale_x_discrete("Species", labels = c("Cau"="Cau", "Pey"="Pey", "Mdi"="Mon", "Pru"="Por","Xen"="Xen", "Sin"="Scl"))+
+  scale_y_continuous(limits = c(-1, 15), breaks = seq(0, 15, by = 5))+
+  scale_colour_manual(values = colour_s)+
+  geom_vline(xintercept = c(2.5,4.5), linetype = "dashed")+
+  annotate("text", x= c(1.5,3.5,5.5), y= -1, label = c("Stony corals ","Soft corals", "Macroalgae"), size = 4.5)+
+  annotate("text", x= c(1,2,3,4,5,6), y=15, label = cld_r_letters, size= 5)+
+  theme
+
+g<-ggplot(single, aes(x = Species, y = gross_photo_h_AFDW)) +
+  geom_boxplot(lwd=1, outlier.shape = NA) +
+ geom_jitter(aes(colour = Species), size = 0.6, width = 0.2) +
+  ylab(expression(atop(bold("Gross photosynthesis"), paste("(μg O"[2]," mg AFDW" ^-1," h" ^-1,")")))) +
+ scale_x_discrete("Species", labels = c("Cau"="Cau", "Pey"="Pey", "Mdi"="Mon", "Pru"="Por","Xen"="Xen", "Sin"="Scl"))+
+  scale_y_continuous(limits = c(-2, 50), breaks = seq(0, 50, by = 10))+
+  scale_colour_manual(values = colour_s)+
+  geom_vline(xintercept = c(2.5,4.5), linetype = "dashed")+
+  annotate("text", x= c(1.5,3.5,5.5), y= -2, label = c("Stony corals ","Soft corals", "Macroalgae"), size = 4.5)+
+  annotate("text", x= c(1,2,3,4,5,6), y=50, label = cld_g_letters, size= 5)+
+  theme3
+
+
+c <- ggplot(single_c, aes(x = Species, y =  Calc_umol_AFDW_mg)) +
+    geom_boxplot(lwd=1, outlier.shape = NA) +
+    geom_jitter(aes(colour = Species), size = 0.6, width = 0.2) +
+    ylab(expression(atop(bold("Calcification"), paste("(μmol CaCO"[3]," mg AFDW" ^-1," h" ^-1,")")))) +
+  scale_x_discrete("Species", labels = c("Cau"="Cau", "Pey"="Pey", "Mdi"="Mon", "Pru"="Por","Xen"="Xen", "Sin"="Scl"))+
+  scale_y_continuous(limits = c(-0.1, 0.3), breaks = seq(-0.1, 0.3, by = 0.1))+
+  scale_colour_manual(values = colour_s)+
+  geom_vline(xintercept = c(2.5,4.5), linetype = "dashed")+
+  annotate("text", x= c(1.5,3.5,5.5), y= -0.1, label = c("Stony corals ","Soft corals", "Macroalgae"), size = 4.5)+
+  annotate("text", x= c(1,2,3,4,5,6), y=0.3, label = cld_c_letters, size= 5)+
+   theme2
+
+
+
+y <- ggplot(PAM_all_single, aes(x = Species, y =  meanYII,)) +
+    geom_boxplot(lwd=1, outlier.shape = NA) +
+  geom_jitter(aes(colour = Species), size = 0.6, width = 0.2) +
+  ylab(expression(atop(bold("Photosynthetic efficiency"), paste("(YII)")))) +
+scale_x_discrete("Species", labels = c("Cau"="Cau", "Pey"="Pey", "Mdi"="Mon", "Pru"="Por","Xen"="Xen", "Sin"="Scl"))+
+  scale_colour_manual(values = colour_s)+
+  geom_vline(xintercept = c(2.5,4.5), linetype = "dashed")+
+  annotate("text", x= c(1.5,3.5,5.5), y= 0.3, label = c("Stony corals ","Soft corals", "Macroalgae"), size = 4.5)+
+  annotate("text", x= c(1,2,3,4,5,6), y=0.8, label = cld_y_letters, size= 5)+
+   theme2
+
+empty <- ggplot() +
+  theme_void() +
+  theme(panel.background = element_rect(fill = "white", colour = "white"))
+
+
+
+arranged <-
+   n + r +  g + c +  y + empty +
+          plot_layout( ncol = 3, nrow =2) +
+      plot_annotation(tag_levels = list(c("a)", "b)", "c)", "d)", "e)"))) &
+          theme(plot.tag = element_text(size = 15, face="bold"),
+                plot.tag.position = c(0.085,0.98),
+                plot.title= element_blank(),
+                legend.position = "none",
+                legend.title = element_blank() )
+
+ggsave("Graphs/measured.png", width=13, height= 7.5, limitsize=FALSE, dpi= 700, arranged)
+
+```

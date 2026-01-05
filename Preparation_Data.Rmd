@@ -1,0 +1,503 @@
+# Load packages
+```{r include=FALSE}
+library(tidyverse)
+library(lubridate)
+library(ggpubr)
+```
+
+# Read in Dataset and set levels right
+```{r}
+Data <- read.csv(file = "Data/Raw_Photosynthesis_Respiration_final_20210630.csv", fileEncoding="UTF-8-BOM")
+
+#str(Data)
+Data[Data == ""] <- NA
+
+## set Time and Date
+Data$time_start_L <- hm(Data$time_start_L)
+Data$time_start_D <- hm(Data$time_start_D)
+Data$time_end_L <- hm(Data$time_end_L)
+Data$time_end_D <- hm(Data$time_end_D)
+Data$date <- ymd(Data$date)
+Data$day <- as.factor(Data$day)
+```
+
+# Calculate Incubation times
+```{r include=FALSE}
+Data$time_L_min <- time_length(Data$time_end_L - Data$time_start_L, unit = "minutes")
+Data$time_D_min <- time_length(Data$time_end_D - Data$time_start_D, unit = "minutes")
+```
+
+
+########## Outlier detection raw data ##########
+```{r}
+# Time
+# Light incubation times are all correct (Around 60 min in single fragment and ca. 30 min in polycultures). The larger timespans on day 2, 16, and 18 are all due to Caulerpa beeing highly productive. Therefore the O2 measurements took longer.
+ggplot(Data, aes(x= day, y= time_L_min))+
+      geom_point()+
+      geom_jitter()  
+
+# Dark incubation times are all correct, except on day 25.2 (one clear outlier, end time is given as 12:24, should be 14:24, checked on papernotes)
+#Outlier has been changed in CSV file "Raw_Photosynthesis_Respiration_final_20210630.csv " on 20210708, yet not in untouched raw datafile
+ggplot(Data, aes(x= day, y= time_D_min))+
+      geom_point()+
+      geom_jitter()
+
+# Day and Date
+ggplot(Data, aes(x= date, y= day))+
+      geom_point()
+
+```
+
+```{r}
+# 02 measurements (All values look fine after first inspection)
+# Light incubations
+ggplot(Data, aes(x= Category, y= O2_start_L))+
+      geom_point()+
+      geom_jitter() 
+
+ggplot(Data, aes(x= Category, y= O2_end_L))+
+      geom_point()+
+      geom_jitter() 
+
+# Dark incubations
+ggplot(Data, aes(x= Category, y= O2_start_D))+
+      geom_point()+
+      geom_jitter() 
+
+ggplot(Data, aes(x= Category, y= O2_end_D))+
+      geom_point()+
+      geom_jitter() 
+
+```
+
+```{r}
+# Temperature
+# All values correct
+# Heater was malfunction in tank A on day 9. Therefore slightly lower temperatures. Fixed after the incubations.
+# After day 2 a styrofoam box was used to keep incubation jars warm between light and dark incubations. Therefore temp_start_d slightly warmer from day 3 onwards.
+ggplot(Data, aes(x= day, y= temp_start_l))+
+      geom_point()+
+      geom_jitter() 
+
+ggplot(Data, aes(x= day, y= temp_end_l))+
+      geom_point()+
+      geom_jitter() 
+
+ggplot(Data, aes(x= day, y= temp_start_d))+
+      geom_point()+
+      geom_jitter() 
+
+ggplot(Data, aes(x= day, y= temp_end_d))+
+      geom_point()+
+      geom_jitter() 
+```
+
+```{r}
+# Salinity
+# All values correct
+ggplot(Data, aes(x= day, y= salinity))+
+      geom_point()
+```
+
+
+# Calculate volume of each jar (Vjar_l is the final correct volume of the jars - abiotic items inside)
+# Water volume of each jar was measured with rack and magnetic stirrer inside, as well as with a closed lid. From this other abiotic items are substracted: For all incubations with Caulerpa the screw and for all incubations with Peysonnelia, Xenia or Sinularia the volume of the swing and the socle
+# volume calculations must be made in 2 parts. One for the controls and 1 for the actual values. 
+The controls were sometimes on the same position as some other incubations in different runs. (for example: the control jar, was in some runs on position C8. So when the values from this position is used, this control would get the values from C8, but that is not correct. We had one jar per position, that were always on the same position and we had 2 control jars, which could stay on some of those positions, but with its own jar. And when we only use the position, some controls would get wrong volumes! 
+```{r}
+volume <- read.csv(file = "Data/Volume_normalization.csv", fileEncoding="UTF-8-BOM")
+
+# Volume control
+volume_contr <- volume %>% 
+                mutate(fragment_ID = beaker) %>% 
+                filter(fragment_ID == "Contr1" | fragment_ID == "Contr2") %>%
+                select(fragment_ID, beaker_inLiter)
+
+Data_con <- Data %>% filter(fragment_ID == "Contr1" | fragment_ID == "Contr2")
+            
+Data_con <- full_join(Data_con,volume_contr, by = "fragment_ID") %>% 
+            mutate(Vjar_l = beaker_inLiter)
+
+# Volume other jars
+volume <- volume %>% 
+          mutate(position = beaker)%>% 
+          select(position, beaker_inLiter, swing_inLiter, screwnut_inLiter) %>% 
+          filter(position != "Contr1" , position != "Contr2")               
+
+Data_sub <- Data %>% filter(fragment_ID != "Contr1" , fragment_ID != "Contr2") 
+
+Data_sub <- full_join(Data_sub, volume, by = "position")
+
+# All volumes
+Data_full <- full_join(Data_con, Data_sub) 
+rm(Data_sub, volume, volume_contr)
+
+
+# Caclulate correct volume for Cau, Pey, Xen and Sin Single Species incubations
+
+Volume_Cau <-  Data_full %>% 
+               filter(Species == "Cau") %>% 
+               mutate(Vjar_l = beaker_inLiter - screwnut_inLiter) %>% 
+               select(-(swing_inLiter:screwnut_inLiter))
+
+
+
+Volume_Sin_Xen_Pey <- Data_full %>% 
+                      filter(Species == "Sin" | Species == "Xen" | Species == "Pey") %>% 
+                      mutate(Vjar_l = beaker_inLiter - swing_inLiter) %>% 
+                      select(-(swing_inLiter:screwnut_inLiter))
+
+#Add Vjar_l for stony corals
+Volume_Pru_Mdi <- Data_full %>% 
+                      filter(Species == "Pru" | Species == "Mdi") %>% 
+                      mutate(Vjar_l = beaker_inLiter)%>% 
+                      select(-(swing_inLiter:screwnut_inLiter))
+
+
+
+Data_comp_sub <- Data_full %>% 
+  filter(Species != "Xen" & Species != "Sin" & Species != "Pey" & Species != "Cau" & Species != "Mdi" & Species != "Pru")
+
+
+# Same for multi species and biomass incubations
+Data_multi<- replace_na(Data_full, list(Species = "multi"))
+
+
+Volume_Multi <- Data_multi %>% 
+                filter(Species == "multi")
+
+Volume_Multi$frag <- Volume_Multi$fragment_ID %>%  gsub("A1", "",.) %>% gsub("A2", "",.) %>% gsub("A3", "",.)%>% gsub("A4", "",.)%>%gsub("B1", "", .) %>% gsub("B2", "", .) %>% gsub("B3", "", .)%>% gsub("B4", "",.)%>%gsub("C1", "", .) %>% gsub("C2", "", .) %>% gsub("C3", "", .) %>% gsub("C4", "",.)
+
+Volume_Multi_norm <- Volume_Multi %>% 
+                     mutate(Vjar_l = case_when(frag == "Cau_Cau" ~ beaker_inLiter -2* screwnut_inLiter, 
+                                frag == "Cau_Cau_Mdi" ~ beaker_inLiter -2* screwnut_inLiter,
+                                frag == "Cau_Cau_Pru" ~ beaker_inLiter -2* screwnut_inLiter,
+                                frag == "Mdi_Mdi" ~ beaker_inLiter,
+                                frag == "Mdi_Mdi_Cau" ~ beaker_inLiter -1* screwnut_inLiter,
+                                frag == "Mdi_Mdi_Pey" ~ beaker_inLiter -1* swing_inLiter,
+                                frag == "Mdi_Mdi_Sin" ~ beaker_inLiter -1* swing_inLiter,
+                                frag == "Mdi_Mdi_Xen" ~ beaker_inLiter -1* swing_inLiter,
+                                frag == "Pey_Pey" ~ beaker_inLiter -2* swing_inLiter,
+                                frag == "Pey_Pey_Mdi" ~ beaker_inLiter -2* swing_inLiter,
+                                frag == "Pey_Pey_Pru" ~ beaker_inLiter -2* swing_inLiter,
+                                frag == "Cau_Cau_Pru" ~ beaker_inLiter -2* screwnut_inLiter,
+                                frag == "Pru_Pru" ~ beaker_inLiter,
+                                frag == "Pru_Pru_Cau" ~ beaker_inLiter -1* screwnut_inLiter,
+                                frag == "Pru_Pru_Pey" ~ beaker_inLiter -1* swing_inLiter,
+                                frag == "Pru_Pru_Sin" ~ beaker_inLiter -1* swing_inLiter,
+                                frag == "Pru_Pru_Xen" ~ beaker_inLiter -1* swing_inLiter,
+                                frag == "Sin_Cau" ~ beaker_inLiter -(1* swing_inLiter + 1*screwnut_inLiter),
+                                frag == "Sin_Cau_Mdi" ~ beaker_inLiter -(1* swing_inLiter + 1*screwnut_inLiter),
+                                frag == "Sin_Cau_Pru" ~ beaker_inLiter -(1* swing_inLiter + 1*screwnut_inLiter),
+                                frag == "Sin_Pey" ~ beaker_inLiter -2* swing_inLiter,
+                                frag == "Sin_Pey_Mdi" ~ beaker_inLiter -2* swing_inLiter,
+                                frag == "Sin_Pey_Pru" ~ beaker_inLiter -2* swing_inLiter,
+                                frag == "Sin_Sin" ~ beaker_inLiter -2* swing_inLiter,
+                                frag == "Sin_Sin_Mdi" ~ beaker_inLiter -2* swing_inLiter,
+                                frag == "Sin_Sin_Pru" ~ beaker_inLiter -2* swing_inLiter,
+                                frag == "Xen_Cau" ~ beaker_inLiter -(1* swing_inLiter + 1*screwnut_inLiter),
+                                frag == "Xen_Cau_Mdi" ~ beaker_inLiter -(1* swing_inLiter + 1*screwnut_inLiter),
+                                frag == "Xen_Cau_Pru" ~ beaker_inLiter -(1* swing_inLiter + 1*screwnut_inLiter),
+                                frag == "Xen_Pey" ~ beaker_inLiter -2* swing_inLiter,
+                                frag == "Xen_Pey_Mdi" ~ beaker_inLiter -2* swing_inLiter,
+                                frag == "Xen_Pey_Pru" ~ beaker_inLiter -2* swing_inLiter,
+                                frag == "Xen_Xen" ~ beaker_inLiter -2* swing_inLiter,
+                                frag == "Xen_Xen_Mdi" ~ beaker_inLiter -2* swing_inLiter,
+                                frag == "Xen_Xen_Pru" ~ beaker_inLiter -2* swing_inLiter)) %>% 
+                     select(-c(swing_inLiter,screwnut_inLiter,frag))
+
+Data_con$Vjar_l <- Data_con$beaker_inLiter 
+Data_comp <- rbind(Volume_Cau, Volume_Sin_Xen_Pey, Volume_Pru_Mdi, Volume_Multi_norm, Data_con)
+Data <- Data_comp %>% select(-c(beaker_inLiter))
+Data$Vjar_l <- round(Data$Vjar_l,5)
+rm(Data_comp_sub,Volume_Multi, Volume_Multi_norm, Volume_Pru_Mdi, Volume_Sin_Xen_Pey, Volume_Cau, Data_con, Data_comp, Data_full, Data_multi)
+
+```
+
+
+############ O2 production and consumption calculations ###############
+```{r}
+#(O2 mg / h) = (d(ifferenz)O2 Konzentration [mg/L ] * InkubationsVolumen [L]) / Zeit [h]
+Data$base_O2produced_mg_min <- (Data$O2_end_L - Data$O2_start_L)* Data$Vjar_l / Data$time_L_min
+Data$base_O2produced_mg_h <- Data$base_O2produced_mg_min *60
+
+Data$base_respiration_mg_min <- (Data$O2_start_D - Data$O2_end_D)* Data$Vjar_l / Data$time_D_min
+Data$base_respiration_mg_h <- Data$base_respiration_mg_min *60
+```
+
+
+# Normalise with control
+```{r}
+Control <- Data %>% filter(Species == "Con" )
+
+# Mean of two controls per day
+Control_merged_02produced <- Control %>% group_by(day) %>% summarise(mean(base_O2produced_mg_h))
+Control_merged_respiration <- Control %>% group_by(day) %>% summarise(mean(base_respiration_mg_h))
+
+# Check values
+# Looks good in both light and dark incubations. The two minus values in respiration are correct (doubble checked on paper notes)
+ggplot(Control, aes(x= day, y= base_O2produced_mg_h))+
+      geom_point()+
+      scale_y_continuous(limits = c(-0.1, 0.3), breaks = seq(-0.1, 0.3, by = 0.1))
+
+ggplot(Control_merged_02produced, aes(x= day, y= `mean(base_O2produced_mg_h)`))+
+      geom_point()+
+      scale_y_continuous(limits = c(-0.1, 0.3), breaks = seq(-0.1, 0.3, by = 0.1))
+
+ggplot(Control, aes(x= day, y= base_respiration_mg_h))+
+      geom_point()+
+      scale_y_continuous(limits = c(-0.1, 0.3), breaks = seq(-0.1, 0.3, by = 0.1))
+
+ggplot(Control_merged_respiration, aes(x= day, y= `mean(base_respiration_mg_h)`))+
+      geom_point()+
+      scale_y_continuous(limits = c(-0.1, 0.3), breaks = seq(-0.1, 0.3, by = 0.1))
+
+# Merge tables
+Data_con<- left_join(Data, Control_merged_02produced, by= "day")
+Data_comp <- left_join(Data_con, Control_merged_respiration, by= "day")
+
+#Corrected oxygen production Sample = Oxygen production Sample - Oxygen production Control
+# *1000 to come from mg to ug
+Data_comp$net_photo_ug_h <- round((Data_comp$base_O2produced_mg_h - Data_comp$`mean(base_O2produced_mg_h)`)*1000,4)
+Data_comp$respiration_ug_h <- round((Data_comp$base_respiration_mg_h - Data_comp$`mean(base_respiration_mg_h)`)*1000,4)
+Data_comp$gross_photo_ug_h <- round(Data_comp$net_photo_ug_h + Data_comp$respiration_ug_h,4)
+
+# subset only important rows for now
+Data_comp_sub <- Data_comp %>% select(date, day, fragment_ID, Species, Category, position, net_photo_ug_h, respiration_ug_h, gross_photo_ug_h, O2_start_L, O2_end_L, O2_start_D, O2_end_D)
+
+# Delete controls
+Data_comp_sub <- Data_comp_sub %>%  subset(Species != "Con")
+
+# Delete unnecessary objects
+rm(Control,Control_merged_02produced, Control_merged_respiration, Data_con, Data_comp)
+```
+
+# Cau special, because three different sets of fragments are used
+# Change CauA1 to Cau2A1 from the 02.05.2021 onwards
+# Again new Cau fragments are used from the 18.05.2021 onwards = Cau3A1
+```{r}
+Data_Cau_first <- Data_comp_sub %>% subset(date < "2021-05-02")
+
+Data_Cau_second <- Data_comp_sub %>% subset(date >= "2021-05-02" & date < "2021-05-18")
+
+Data_Cau_third <- Data_comp_sub %>% subset(date >= "2021-05-18")
+
+Data_Cau_second$fragment_ID <- gsub("Cau", "Cau2", Data_Cau_second$fragment_ID)
+
+Data_Cau_third$fragment_ID <- gsub("Cau", "Cau3", Data_Cau_third$fragment_ID)
+
+#combine Data again
+Data_comp_all <- rbind(Data_Cau_first,Data_Cau_second, Data_Cau_third)
+
+# Delete unnecessary objects
+rm(Data_Cau_first, Data_Cau_second, Data_Cau_third, Data_comp_sub)
+```
+
+
+# Xen single fragments repeated, because the first days they were not looking good after deworming.
+# Therefore day 1 and 4 excluded
+```{r}
+Data_comp_all$day <- as.factor(Data_comp_all$day)
+Data_comp_all <- Data_comp_all %>%  filter (!(Species == "Xen" & day == "1")) %>% filter (!(Species == "Xen" & day== "4"))
+```
+
+
+
+# Normalize photosynthesis and respiration with species AFDW
+```{r}
+Sin_AFDW <- read_csv("Data/Sin_predicted_AFDW.csv")%>%
+            select(date, Coral_ID, AFDW) %>% 
+            dplyr::rename(fragment_ID = Coral_ID)
+
+Xen_AFDW <- read_csv("Data/Xenia_predicted_AFDW.csv") %>%
+            select(date, Coral_ID, AFDW) %>% 
+            dplyr::rename(fragment_ID = Coral_ID)
+
+
+Pey_AFDW <- read_csv("Data/Pey_predicted_AFDW.csv") %>%
+            select(date, Coral_ID, AFDW) %>% 
+            dplyr::rename(fragment_ID = Coral_ID)
+
+
+Cau_AFDW <- read_csv("Data/Cau_predicted_AFDW.csv") %>%
+            select(date, Coral_ID, AFDW) %>% 
+            dplyr::rename(fragment_ID = Coral_ID)
+
+Mdi_AFDW <- read_csv("Data/Mdi_predicted_AFDW.csv") %>%
+            select(date, Coral_ID, AFDW) %>% 
+            dplyr::rename(fragment_ID = Coral_ID)
+
+Pru_AFDW <- read_csv("Data/Pru_predicted_AFDW.csv") %>%
+            select(date, Coral_ID, AFDW) %>% 
+            dplyr::rename(fragment_ID = Coral_ID)
+
+All_AFDW <- rbind(Sin_AFDW, Xen_AFDW, Pey_AFDW, Cau_AFDW, Mdi_AFDW, Pru_AFDW)
+
+rm(Sin_AFDW, Xen_AFDW, Pey_AFDW, Cau_AFDW, Mdi_AFDW, Pru_AFDW)
+
+
+# get combination and date
+
+combi <- Data_comp_all %>%  select(date, fragment_ID)
+
+# run loop to get AFDW for each row separately
+combi$AFDW <- NA
+for(i in 1:nrow(combi)){
+  Target <- strsplit(as.character(combi$fragment_ID[i]),"_")[[1]]
+  Date <- combi$date[i]
+  combi$AFDW[i] <- sum(All_AFDW[(All_AFDW$fragment_ID %in% Target) & (All_AFDW$date == Date), "AFDW"])
+}
+
+
+
+Data_all <- left_join(Data_comp_all, combi, by = c("date" = "date", "fragment_ID" = "fragment_ID")) 
+
+# AFDW is in g we need it in mg
+Data_all$AFDW <- Data_all$AFDW *1000
+
+#check AFDW
+ggplot(Data_all, aes(x=Species, y=AFDW))+
+  geom_point()
+
+# keep columns with photosynthesis and respiration without AFDW normalized and add new ones with normalization
+Data_all$net_photo_h_AFDW <- Data_all$net_photo_ug_h / Data_all$AFDW
+Data_all$respiration_h_AFDW <- Data_all$respiration_ug_h / Data_all$AFDW
+Data_all$gross_photo_h_AFDW <- Data_all$net_photo_h_AFDW + Data_all$respiration_h_AFDW
+```
+
+# Delete frag which was measured twice
+```{r}
+# # Cau3B4  was repeated for an error in the alkalinity titration. -> Delte Cau3B4 on 2021-06-01
+Data_all <- Data_all %>% filter(fragment_ID != "Cau3B4" | date != "2021-06-01") 
+```
+
+
+# Save Table
+```{r}
+write.csv(Data_all, file = "Data/comp_data_mixed_organisms.csv")
+```
+
+```{r}
+# get all incubation combinations
+combinations <- Data_all %>% group_by(fragment_ID) %>% summarise(mean(net_photo_ug_h))
+
+combinations <- as_tibble(combinations[,c(1)])
+
+write.table(combinations, file = "Data/combinations_all", col.names = FALSE)
+```
+
+
+# Quality check
+
+# SINGLE INCUBATIONS
+```{r}
+# Porductivity correlation AFDW
+Single <- Data_all %>%  filter(Category == "single")
+
+ggplot(Single, aes(x = AFDW, y = net_photo_ug_h, color = Species)) +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE)+
+  stat_cor(method = "pearson", p.accuracy = 0.001, r.accuracy = 0.01, size= 4)+
+  ylab(expression(paste("Net photosynthesis (μg O "[2]," h" ^-1,")"))) +
+  xlab(expression(paste("AFDW"," [mg]")))
+  
+
+ ggplot(Single, aes(x = AFDW, y = respiration_ug_h, color = Species)) +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE)+
+  stat_cor(method = "pearson", p.accuracy = 0.001, r.accuracy = 0.01, size= 4)+
+  ylab(expression(paste("Respirationg (μg O "[2]," h" ^-1,")"))) +
+  xlab(expression(paste("AFDW"," [mg]")))
+
+ ggplot(Single, aes(x = AFDW, y = gross_photo_ug_h, color = Species)) +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE)+
+  stat_cor(method = "pearson", p.accuracy = 0.001, r.accuracy = 0.01, size= 4)+
+  ylab(expression(paste("Gross photosynthesis (μg O "[2]," h" ^-1,")"))) + 
+  xlab(expression(paste("AFDW"," [mg]")))
+```
+
+
+# ALL INCUBATIONS
+# Careful graphs might show bias, because of mathematical coupling
+```{r}
+# O2 start and end values
+ggplot(Data_all, aes(x = O2_start_L, y = net_photo_h_AFDW)) +
+  geom_smooth(method=lm, color = "black") +
+  geom_point( size=2.5) +
+  geom_hline(yintercept = 0, linetype = 2, color = "gray86") +
+  stat_cor(method = "pearson", p.accuracy = 0.001, r.accuracy = 0.01, size= 6)
+
+ggplot(Data_all, aes(x = O2_start_D, y = respiration_h_AFDW)) +
+  geom_smooth(method=lm, color = "black") +
+  geom_point( size=2.5) +
+  geom_hline(yintercept = 0, linetype = 2, color = "gray86") +
+  stat_cor(method = "pearson", p.accuracy = 0.001, r.accuracy = 0.01, size= 6)
+
+ggplot(Data_all, aes(x = O2_start_D, y = gross_photo_h_AFDW)) +
+  geom_smooth(method=lm, color = "black") +
+  geom_point( size=2.5) +
+  geom_hline(yintercept = 0, linetype = 2, color = "gray86") +
+  stat_cor(method = "pearson", p.accuracy = 0.001, r.accuracy = 0.01, size= 6)
+
+ggplot(Data_all, aes(x = O2_start_L, y = gross_photo_h_AFDW)) +
+  geom_smooth(method=lm, color = "black") +
+  geom_point( size=2.5) +
+  geom_hline(yintercept = 0, linetype = 2, color = "gray86") +
+  stat_cor(method = "pearson", p.accuracy = 0.001, r.accuracy = 0.01, size= 6)
+
+```
+
+
+# O2 increases with AFDW?
+# Negative correlatioon trend in O2 and AFDW in the different groups, could come from more negative influence of certain organisms with higher biomass
+```{r}
+# Net
+ggplot(Data_all, aes(x = AFDW, y = net_photo_ug_h, color = Category)) +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE)+
+  stat_cor(method = "pearson", p.accuracy = 0.001, r.accuracy = 0.01, size= 4)
+
+ggplot(Data_all, aes(x = AFDW, y = net_photo_ug_h)) +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE)+
+  stat_cor(method = "pearson", p.accuracy = 0.001, r.accuracy = 0.01, size= 4)
+
+ggplot(Data_all, aes(x = AFDW, y = net_photo_h_AFDW, color = Category)) +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE)+
+  stat_cor(method = "pearson", p.accuracy = 0.001, r.accuracy = 0.01, size= 4)
+
+# Resp
+ggplot(Data_all, aes(x = AFDW, y = respiration_ug_h, color = Category)) +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE)+
+  stat_cor(method = "pearson", p.accuracy = 0.001, r.accuracy = 0.01, size= 4)
+
+ggplot(Data_all, aes(x = AFDW, y = respiration_ug_h)) +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE)+
+  stat_cor(method = "pearson", p.accuracy = 0.001, r.accuracy = 0.01, size= 4)
+
+ggplot(Data_all, aes(x = AFDW, y = respiration_h_AFDW, color = Category)) +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE)+
+  stat_cor(method = "pearson", p.accuracy = 0.001, r.accuracy = 0.01, size= 4)
+
+# Gross
+ggplot(Data_all, aes(x = AFDW, y = gross_photo_ug_h, color = Category)) +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE)+
+  stat_cor(method = "pearson", p.accuracy = 0.001, r.accuracy = 0.01, size= 4)
+
+ggplot(Data_all, aes(x = AFDW, y = gross_photo_ug_h)) +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE)+
+  stat_cor(method = "pearson", p.accuracy = 0.001, r.accuracy = 0.01, size= 4)
+
+ggplot(Data_all, aes(x = AFDW, y = gross_photo_h_AFDW, color = Category)) +
+  geom_point() +
+  geom_smooth(method = "lm", se = FALSE)+
+  stat_cor(method = "pearson", p.accuracy = 0.001, r.accuracy = 0.01, size= 4)
+
+```

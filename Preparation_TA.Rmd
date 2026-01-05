@@ -1,0 +1,277 @@
+
+```{r, include = FALSE}
+library(tidyverse)
+library(oce)
+library(lubridate)
+```
+
+
+# Import csv files (titrations' output files) 
+```{r, include=FALSE}
+# get pathways of all csv files in the several subfolders
+listof <- list.files(path="Data/Alkalinity", recursive=T, pattern="*.csv", full.names = T) %>%
+  str_subset(pattern=".*/CSV/.*") 
+
+# drop all pathways which are not the titration output (e.g. results calculated by titrator)
+listoff <- listof %>%
+str_subset(., "Alkalinity_Gran_0_1N(?=_)") #names that have Alkalinity_Gran_0_1N followed by a '_' 
+
+
+# Import all files in a single tibble
+read_flnm <- function(x) {
+  read_delim(x, delim = ";",
+                locale = readr::locale(encoding = "latin1")) %>% 
+                mutate(Filename = x)
+}
+
+Flnm <- listoff %>% map_df(~read_flnm(.)) 
+
+#str(Flnm_all)
+
+# delete unnecessary part of the filename in each row
+Flnm$Filename <- str_sub(Flnm$Filename, -42)
+
+
+# Format in a more convenient way
+Flnm_clean <- Flnm %>%
+    # replace "-" 'cause R sees it as an operator ...
+  mutate(Filename = str_replace(Filename, "-", "_")) %>% 
+  #remove .csv
+  mutate(Filename = gsub(".csv", "", Filename)) %>% 
+  #remove []
+  mutate(Filename = gsub("\\[1]", "", Filename)) %>% 
+  #delete empty space
+  mutate(Filename = gsub(" ", "", Filename)) %>% 
+  #change Temperature name
+  dplyr::rename(Temp = `°C`)                                            
+
+rm(listof, listoff, read_flnm, Flnm)
+
+```
+
+# Work on the SUMMARY file -------------------------------------------------------------------------------------------------
+```{r}
+## Select (and then read) only summary file based on (its) name length 
+# get pathways of all csv files in the several subfolders
+listof <- list.files(path="Data/Alkalinity", recursive=T, pattern="*.csv", full.names = T) %>%
+  str_subset(pattern=".*/CSV/.*") 
+
+# drop all pathways which are not the summary
+listoff <- listof %>%
+str_subset(., "Alkalinity_Gran_0_1N\\.") #names that have Alkalinity_Gran_0_1N
+
+
+# Import all files in a single tibble
+read_flnm <- function(x) {
+  read_delim(x, delim = ";",
+                locale = readr::locale(encoding = "latin1"),
+                col_types = list(`EP [ml]` = col_character(), # map_df gives this warning Can't combine `EP [ml]` <double> and `EP [ml]` <character>. Therefore changed them here to characters
+                            `EP [pH]` = col_character()))%>% 
+                mutate(Filename = x)
+              
+}
+
+summary <- listoff %>% map_df(~read_flnm(.))  
+
+
+# Delim should be ";" (but once was "," ... )
+# (with this specif.s no need to change the locale for characters as it skipts the painful row)
+#Summary_0 <- read_delim(summaryfile, delim = Sep, col_names = FALSE, skip = 1) 
+
+rm(listof, listoff, read_flnm)  
+
+
+
+## Create tibble "Summary" with only the stuff that we need, in the right format
+
+# Function to correct nchar of datetime parts (e.g. "1" becomes "01" -> keep same nr of char)
+addzero <- function(vrbl) {
+  ifelse((nchar(vrbl) == 1), paste("0", vrbl, sep = ""), vrbl)
+}
+
+
+# From datetime to filename format (to match with Filename in Flnm_all) ...
+Summary <- summary %>%
+  #These I know are the ones that I need (I previously checked)
+  select('Method name', 'Sample ID', 'End time') %>%  
+  dplyr::rename(Methodname = 'Method name',
+         Sample_ID = 'Sample ID',
+         Timetitr_end = 'End time')%>%
+  mutate(
+    Timetitr_end = lubridate::as_datetime(lubridate::mdy_hms(Timetitr_end)),  # <- HERE CHECK if mdy_hms is the format of your data
+    Day = lubridate::day(Timetitr_end),
+    Month = lubridate::month(Timetitr_end),
+    Year = lubridate::year(Timetitr_end),
+    Hour = lubridate::hour(Timetitr_end),
+    Mins = lubridate::minute(Timetitr_end),
+    Sec = lubridate::second(Timetitr_end),
+    # create a date column (helpful for data checks & filtering by date)
+    date = lubridate::date(Timetitr_end)) %>%
+  mutate_at(c("Day", "Month", "Hour", "Mins", "Sec"), addzero) %>%
+  mutate(Year = as.character(Year),
+         #previous version for the followin line code wouldn't work for the year 2020
+         Year = str_sub(Year, start = 3, end = 4),  #replaced Year = stringr::str_replace(Year, "^[20]*", ""),
+         #replace so that Filename will match later
+         Methodname = stringr::str_replace(Methodname, "0.1N", "0_1N")) %>%
+  #unite datetime components to match the Filename format in Flnm_all
+  unite("Filename", c(Methodname, Day, Month, Year, Hour, Mins, Sec)) %>%
+  
+  select(c(date, Filename, Sample_ID))
+
+
+rm(summary)
+
+
+
+```
+
+# Create final tibble, ready for batch TA calculations 
+```{r}
+# get Info summary file of all titrations
+SampleIDWS <- read_csv("Data/Alkalinity/Info_Total_Alkalinity_All_Days.csv")
+SampleIDWS$date <-  lubridate::dmy(SampleIDWS$date)
+
+# detected wrong Sample_names and positions (when trying to join with O2 data)
+# 1. on day 16 position B12. Should be Sample name MdiA2_MdiA3_PeyC1
+# 2. on day 25.2 position A6 should be B2
+
+# For 1.
+Samplesub <- SampleIDWS %>% filter(Day== "16" & Position == "B12") %>% 
+              mutate(Sample_names = str_replace(Sample_names, "MdiB2_MdiB3_PeyC2", "MdiA2_MdiA3_PeyC1"))
+
+Samplesub2 <- SampleIDWS %>% filter(Sample_ID != "20210510_B12")
+Samplebind <- rbind(Samplesub, Samplesub2)
+
+# For 2.
+Samplesub3 <- Samplebind %>%  filter(Day == "25.2" & Position == "A6") %>% 
+              mutate(Position = str_replace(Position, "A6", "B2")) # yet leave Sample_ID to 20210522_A6, as it will not match with titrator output otherwise
+
+Samplesub4 <- Samplebind %>% filter(Sample_ID != "20210522_A6")
+
+SampleIDWS_cor <- rbind(Samplesub3, Samplesub4)
+
+rm(Samplesub2, Samplesub, Samplesub3, Samplesub4)
+
+# - Part 1: check for typos & missing samples ---------------------------------------------------------------------
+# Perform anti-join with SampleIDWS_cor vs Summary & then reverse them (i.e. Summary vs Sample IDWS)
+# & check if all samples in weights tibble are in summary & vice-versa 
+# perform it with date column in both to be able to trace back the mismatch 
+
+a <- SampleIDWS_cor %>%
+  select(date, Sample_ID) %>%
+  anti_join(Summary %>% #all the rows in x (SampleIDWs_cor) without a match in y (Summary)
+              select(date, Sample_ID))
+
+rm(a)
+
+#The code in previous version of the script for performing data checks won't work 
+# if you have multiple titrations where the same samples were measured
+#Potential Alternative to that warning code section 
+Nr_matchingSIDs <- length(intersect(SampleIDWS_cor$Sample_ID, Summary$Sample_ID)) 
+Nr_SIDs <- length(unique(SampleIDWS_cor$Sample_ID))
+
+ifelse(Nr_matchingSIDs - Nr_SIDs == 0, "All good, can continue",
+       stop("*** Sample IDs don't match ***\n -> cross-check the 2 tibbles to find the mismatch", call. = F ))
+
+#This will tell you if you have all your samples (for which you imported the sample weight) 
+# also in the titration file. But if you forgot to transfer a sample & it's not in the
+# weights' tibble (but you have its titration), it will go unnoticed in this warning.
+
+
+
+# - Part 2: assemble ---------------------------------------------------------------------
+
+# Create a new tibble (Titr_Flnm_SID_Ws) with all your data
+Titr_Flnm_SIDWS <- Flnm_clean %>%
+  # Join the csv data (which has the actual titration) with Sample_ID by Filename 
+  left_join(Summary, by = ("Filename")) %>%
+  
+  # Now also join it with the sample IDs & weight (Ws) data by date & sample ID
+  # make sure sample IDs are in the same format
+  left_join(SampleIDWS_cor, by = c("Sample_ID", "date")) 
+
+# delete abborted Titrations, as Gran function otherwise fails
+
+Titr_Flnm_SIDWS <- Titr_Flnm_SIDWS %>%  filter(Filename != "Alkalinity_Gran_0_1N_21_05_21_16_31_53")
+
+# Convert the tibble into a list of tibbles, where each tibble contains a single
+# titration & the name of the tibble in the list is its Filename
+
+# Function to split the tibble by group (Filename)
+named_group_split <- function(.tbl, ...) {
+  grouped <- group_by(.tbl, ...)
+  names <- rlang::eval_bare(rlang::expr(paste(!!!group_keys(grouped), sep = " / ")))
+  
+  grouped %>% 
+    group_split() %>% 
+    rlang::set_names(names)
+}
+
+# Create list of tibbles
+Titr_Flnm_SIDWS_List <- Titr_Flnm_SIDWS %>% 
+  named_group_split(Filename)
+
+
+
+#rm(Flnm_all, Summary, SampleIDWS, Titr_Flnm_SIDWS)
+```
+
+
+# TA_Gran function
+```{r}
+# Titrant (HCl) normality always NHCl <- 0.1
+# Pressure was constant at 1013 hPa, needed in dbar for formula. Therefore 10.13253 dbar (keep 4 decimals for formula)
+
+TA_Gran <- function(., N = 0.1, Ws, pH, Vt, Sal, Temp) { 
+  
+  options(digits = 5)
+  # swd = seawater density
+  swd <- oce::swRho(salinity = Sal, temperature = Temp, pressure = 10.186)/1000 # g/cm3 * 1000 = kg/m3
+  # Vs = volume of the sample
+  Vs <- Ws * swd   # weight * density                                     
+  # p <- data.frame(pH = pH, Vt = Vt (Vt = ml)
+  p <- tibble(pH = pH, Vt = Vt)
+  z <- p
+  iii <- which((3.5 <= p$pH) & (p$pH <= 4.5))
+  z <- p[iii,]
+  Vtt <- z$Vt
+  z <- z$pH   
+  F1 <- (Vs + Vtt) * 10^-z
+  f <- lm(Vtt ~ F1)
+  Ve <- coef(f)[1]
+  TA <- Ve * 1000 * N / Vs
+  return(TA)
+  attributes(TA) <- NULL
+  attr(TA, "unit") <- "mmol/L"
+  attr(TA, "name") <- "Total Alkalinity from Gran approximation"
+  
+}
+
+```
+
+
+```{r}
+# Calculate TA ---------------------------------------------------------------------- 
+
+# create a vector with the names of the list-tibble to iterate over
+list_names <- names(Titr_Flnm_SIDWS_List)
+
+# calculate TA & add it to each tibble as another column
+tab <- map_dfr(.x = list_names,
+               .f = ~ {
+                # error_frame <<- .x  # if function fails and you want to know where the error occured use this
+                 Titr_Flnm_SIDWS_List %>%
+                   pluck(.x) %>%
+                   mutate(TA_mmolL = TA_Gran(pH = pH, Vt = ml, Ws = Sample_volume[1], 
+                                             Temp = mean(Temp), 
+                                             S = Sal[1])) %>%
+                   select(-c(ml:Temp, Sample_volume)) %>%
+                   distinct()
+               }) 
+
+```
+
+```{r}
+# save 
+write.csv(tab, "Data/TA_Results_AllDays.csv")
+```

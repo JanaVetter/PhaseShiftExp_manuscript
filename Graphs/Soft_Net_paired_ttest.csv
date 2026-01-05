@@ -1,0 +1,5 @@
+"species",".y.","group1","group2","n1","n2","statistic","df","p","p.adj","p.adj.signif"
+"1","Mdi_Xen","net_photo_h_AFDW","Stony coral dominance","Soft coral dominance",9,9,1.44018103453889,8,0.188,0.188,"ns"
+"2","Pru_Xen","net_photo_h_AFDW","Stony coral dominance","Soft coral dominance",9,9,2.67898751220118,8,0.028,0.028,"*"
+"3","Mdi_Sin","net_photo_h_AFDW","Stony coral dominance","Soft coral dominance",9,9,3.14980682043221,8,0.014,0.014,"*"
+"4","Pru_Sin","net_photo_h_AFDW","Stony coral dominance","Soft coral dominance",9,9,3.35151773095237,8,0.01,0.01,"*"

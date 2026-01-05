@@ -1,0 +1,619 @@
+---
+output: html_document
+---
+# Load packages
+```{r include=FALSE}
+library(tidyverse)
+library(lubridate)
+library(ggpubr)
+library(rstatix)
+library(car)
+library(emmeans)
+library(nlme)
+library(patchwork)
+```
+
+# Overview
+
+# Load Data and split in Mix groups
+```{r include = FALSE}
+PAM <- read_csv(file = "Data/PAM/PAM_final.csv") %>% 
+        mutate(Sample = as.factor(Sample)) %>% 
+        mutate(Measurement = as.factor(Measurement)) %>% 
+        mutate(Mix = as.factor(Mix))
+
+# look at levels of Mix
+levels(PAM$Mix)
+
+```
+
+
+
+# combine the three measurements which were made per fragment during the same measurement run
+# Exclude outliers (where standard deviation was above 0.1)
+```{r}
+  PAM_out <- PAM %>% 
+  # exlude outliers in 30 min. measurements (1)
+  filter(!(Sample == "MdiC4" & t == 3845795149)) %>%
+  filter(!(Sample == "MdiC4" & t == 3845795142)) %>% 
+  filter(!(Sample == "XenA3" & t == 3844930060)) %>% 
+  filter(!(Sample == "SinA4" & t == 3845016246)) %>% 
+# exlude outliers in 120 min. measurements (2)
+   filter(!(Sample == "XenB3" & t == 3845022807)) %>%
+    filter(!(Sample == "XenC4" & t == 3845544265))
+
+# get mean PAM per fragment measurement 
+PAM_all_out <- PAM_out %>% group_by(Date, Measurement, Sample) %>%  mutate(meanYII = round(mean(YII),3),                                                                       sdYII = round (sd(YII),3), ID = row_number())
+
+# Delete rows which are triple as only mean YII is necessary ones per fragment
+PAM_all <- PAM_all_out %>% filter(ID == 1) %>% dplyr::select(Date, Measurement, Sample, Colony, Species, Day, Position, Mix_alphabetic_order,CoralID, Sal, Temp.y, O2..mg.l..start, Gain, Category, Mix, meanYII, sdYII,ID) 
+```
+
+
+# In Measurement 2 (120 min) Data are missing for Cau_Mdi incubations. Make new column with 120 min measurements for all other incubations and 30 min measurements for cau mdi
+```{r}
+PAM_all <- PAM_all %>%
+          mutate(Meas120_30 = case_when(Mix == "Pru" & Measurement == "2" ~ "extra120",
+                                        Mix == "Mdi" & Measurement == "2" ~ "extra120",
+                                        Mix == "Xen" & Measurement == "2" ~ "extra120",
+                                        Mix == "Sin" & Measurement == "2" ~ "extra120",
+                                        Mix == "Pey" & Measurement == "2" ~ "extra120",
+                                        Mix == "Cau" & Measurement == "2" ~ "extra120",
+                                        Mix == "Mdi_Xen" & Measurement == "2" ~ "extra120",
+                                        Mix == "Pey_Sin" & Measurement == "2" ~ "extra120",
+                                        Mix == "Cau_Pru" & Measurement == "2" ~ "extra120",
+                                        Mix == "Pru_Xen" & Measurement == "2" ~ "extra120",
+                                        Mix == "Mdi_Pey" & Measurement == "2" ~ "extra120",
+                                        Mix == "Cau_Sin" & Measurement == "2" ~ "extra120",
+                                        Mix == "Pru_Sin" & Measurement == "2" ~ "extra120",
+                                        Mix == "Pru_Xen" & Measurement == "2" ~ "extra120",
+                                        Mix == "Cau_Mdi" & Measurement == "1" ~ "extra120",# here use 1 for 30 min
+                                        Mix == "Mdi_Sin" & Measurement == "2" ~ "extra120",
+                                        Mix == "Cau_Xen" & Measurement == "2" ~ "extra120",
+                                        Mix == "Pey_Pru" & Measurement == "2" ~ "extra120",
+                                        Mix == "Pey_Xen" & Measurement == "2" ~ "extra120",
+                                        Mix == "Cau_Mdi_Xen" & Measurement == "2" ~ "extra120",
+                                        Mix == "Pey_Pru_Sin" & Measurement == "2" ~ "extra120",
+                                        Mix == "Mdi_Pey_Xen" & Measurement == "2" ~ "extra120",
+                                        Mix == "Cau_Pru_Sin" & Measurement == "2" ~ "extra120",
+                                        Mix == "Cau_Pru_Xen" & Measurement == "2" ~ "extra120",
+                                        Mix == "Mdi_Pey_Sin" & Measurement == "2" ~ "extra120",
+                                        Mix == "Cau_Mdi_Sin" & Measurement == "2" ~ "extra120",
+                                        Mix == "Pey_Pru_Xen" & Measurement == "2" ~ "extra120")
+                                       )
+```
+
+
+# Split up Species Measurement1 = 30 minutes into experiment, Measurement 2 = 120 minutes into experiment
+```{r}
+Single <- PAM_all %>%  filter(Category == "Single") %>% droplevels()
+Double <- PAM_all %>%  filter(Category == "Double_mix") %>% droplevels()
+Triple <- PAM_all %>%  filter(Category == "Triple_mix") %>% droplevels()
+
+
+# Order Category
+PAM_all$Category <- factor(PAM_all$Category, c("Single", "Double_mix", "Triple_mix"))
+
+# compare Pru single, double, tripple
+Xen <- PAM_all %>% filter(Species == "Xen") %>% droplevels()
+Sin <- PAM_all %>% filter(Species == "Sin") %>% droplevels()
+Pey <- PAM_all %>% filter(Species == "Pey") %>% droplevels()
+Cau <- PAM_all %>% filter(Species == "Cau") %>% droplevels()
+Pru <- PAM_all %>% filter(Species == "Pru") %>% droplevels()
+Mdi <- PAM_all %>% filter(Species == "Mdi") %>% droplevels()
+```
+
+# theme for plots
+```{r}
+ theme <- theme_classic() +
+        theme(legend.position = "bottom",
+         legend.text = element_text(size = 15),
+         legend.title=element_blank(),
+        plot.margin = unit(c(1,0.2,0.2,1), "cm"),
+        axis.text.x = element_text(size = 13, color = "black", face= "italic", angle = 45, hjust= 1),
+        axis.title.x=element_blank(),
+        axis.text.y = element_text(size = 13, vjust = 0.5, color = "black"),
+        axis.title.y =element_text(hjust = 0.5, size=13,face="bold",margin=margin(0,12,0,0)))
+
+
+theme2 <- theme_classic() +
+        theme(legend.position = "bottom",
+         legend.text = element_text(size = 15),
+         legend.title=element_blank(),
+        plot.margin = unit(c(1,0.2,0.2,1), "cm"),
+        axis.text.y = element_text(size = 13, color = "black", hjust= 1),
+        axis.title.y=element_blank(),
+        axis.text.x = element_text(size = 13, vjust = 1.5, color = "black"),
+        axis.title.x =element_text(hjust = 0.5, size=13,face="bold",margin=margin(0,12,0,0)))
+
+```
+
+
+```{r}
+# Double and Triple in one graph per species 
+Pru_all <- PAM_all %>%  subset(grepl("Pru", PAM_all$Species)) %>% 
+              arrange(Mix) %>% 
+              mutate(Mix = factor(Mix, levels = c("Pru", "Pru_Xen","Pru_Sin","Cau_Pru", "Pey_Pru", "Cau_Pru_Xen", "Pey_Pru_Xen", "Cau_Pru_Sin", "Pey_Pru_Sin" ))) %>% 
+              drop_na(meanYII) %>% droplevels()
+
+Pru_all120 <- Pru_all %>%  filter(Meas120_30 == "extra120") # use data where Cau_Mdi is 30 min, rest 120 min
+Pru_all30 <- Pru_all %>%  filter(Measurement == 1)
+
+
+Mdi_all <- subset(PAM_all, grepl("Mdi", PAM_all$Species))%>% 
+              arrange(Mix) %>% 
+              mutate(Mix = factor(Mix, levels = c("Mdi", "Mdi_Xen","Mdi_Sin","Cau_Mdi", "Mdi_Pey", "Cau_Mdi_Xen", "Mdi_Pey_Xen", "Cau_Mdi_Sin", "Mdi_Pey_Sin" ))) %>% 
+              drop_na(meanYII) %>% droplevels()
+
+Mdi_all120 <- Mdi_all %>%  filter(Meas120_30 == "extra120")
+Mdi_all30 <- Mdi_all %>%  filter(Measurement == 1)
+
+
+Pey_all <- subset(PAM_all, grepl("Pey", PAM_all$Species))%>% 
+              arrange(Mix) %>% 
+              mutate(Mix = factor(Mix, levels = c("Pey", "Mdi_Pey", "Pey_Pru", "Pey_Xen","Pey_Sin", "Mdi_Pey_Xen", "Mdi_Pey_Sin", "Pey_Pru_Xen","Pey_Pru_Sin" ))) %>% 
+              drop_na(meanYII) %>% droplevels()
+
+Pey_all120 <- Pey_all %>%  filter(Meas120_30 == "extra120")
+Pey_all30 <- Pey_all %>%  filter(Measurement == 1)
+
+
+Cau_all <- subset(PAM_all, grepl("Cau", PAM_all$Species))%>% 
+              arrange(Mix) %>% 
+              mutate(Mix = factor(Mix, levels = c("Cau", "Cau_Mdi", "Cau_Pru", "Cau_Xen","Cau_Sin", "Cau_Mdi_Xen", "Cau_Mdi_Sin", "Cau_Pru_Xen","Cau_Pru_Sin"))) %>% 
+              drop_na(meanYII) %>% droplevels()
+
+Cau_all120 <- Cau_all %>%  filter(Meas120_30 == "extra120")
+Cau_all30 <- Cau_all %>%  filter(Measurement == 1)
+
+
+Xen_all <- subset(PAM_all, grepl("Xen", PAM_all$Species))%>% 
+              arrange(Mix) %>% 
+              mutate(Mix = factor(Mix, levels = c("Xen", "Mdi_Xen", "Pru_Xen", "Cau_Xen", "Pey_Xen", "Cau_Mdi_Xen","Mdi_Pey_Xen", "Cau_Pru_Xen","Pey_Pru_Xen"))) %>% 
+              drop_na(meanYII) %>%  droplevels()
+
+Xen_all120 <- Xen_all %>%  filter(Meas120_30 == "extra120")
+Xen_all30 <- Xen_all %>%  filter(Measurement == 1)
+
+
+Sin_all <- subset(PAM_all, grepl("Sin", PAM_all$Species))%>% 
+              arrange(Mix) %>% 
+              mutate(Mix = factor(Mix, levels = c("Sin", "Mdi_Sin", "Pru_Sin", "Cau_Sin", "Pey_Sin", "Cau_Mdi_Sin","Mdi_Pey_Sin", "Cau_Pru_Sin","Pey_Pru_Sin"))) %>% 
+              drop_na(meanYII) %>% droplevels()
+
+Sin_all120 <- Sin_all %>%  filter(Meas120_30 == "extra120")
+Sin_all30 <- Sin_all %>%  filter(Measurement == 1)
+```
+
+
+
+```{r}
+#with abbreviations
+
+label_Pru <- c("Pru" = expression(paste(bolditalic("Por"))),"Pru_Xen" =expression(paste("with ", italic("Xen"))),  "Pru_Sin"= expression(paste("with ", italic("Scl"))), "Cau_Pru" =expression(paste("with ", italic("Cau"))), "Pey_Pru" = expression(paste("with ", italic("Pey"))),"Cau_Pru_Xen" = expression(paste("with ", italic("Xen"), " & ", italic("Cau"))),"Pey_Pru_Xen" = expression(paste("with ", italic("Xen"), " & ", italic("Pey"))),"Cau_Pru_Sin" = expression(paste("with ", italic("Scl"), " & ", italic( "Cau"))), "Pey_Pru_Sin" = expression(paste("with ", italic("Scl"), " & ", italic( "Pey"))))
+
+label_Mdi <- c("Mdi" = expression(paste(bolditalic("Mon"))),"Mdi_Xen" = expression(paste("with ", italic("Xen"))),  "Mdi_Sin"= expression(paste("with ", italic("Scl"))), "Cau_Mdi" = expression(paste("with ", italic("Cau"))), "Mdi_Pey" = expression(paste("with ", italic("Pey"))),"Cau_Mdi_Xen" = expression(paste("with ", italic("Xen"), " & ", italic("Cau"))),"Mdi_Pey_Xen" = expression(paste("with ", italic("Xen"), " & ", italic("Pey"))),"Cau_Mdi_Sin" = expression(paste("with ", italic("Scl"), " & ", italic( "Cau"))), "Mdi_Pey_Sin" = expression(paste("with ", italic("Scl"), " & ", italic( "Pey"))))
+
+label_Xen <- c("Xen" = expression(paste(bolditalic("Xen"))),"Mdi_Xen" = expression(paste("with ", italic("Mon"))),  "Pru_Xen"= expression(paste("with ", italic("Por"))), "Cau_Xen" = expression(paste("with ", italic("Cau"))), "Pey_Xen" = expression(paste("with ", italic("Pey"))),"Cau_Mdi_Xen" = expression(paste("with ", italic("Mon"), " & ", italic("Cau"))),"Mdi_Pey_Xen" = expression(paste("with ", italic("Mon"), " & ", italic("Pey"))),"Cau_Pru_Xen" = expression(paste("with ", italic("Por"), " & ", italic("Cau"))), "Pey_Pru_Xen" = expression(paste("with ", italic("Por"), " & ", italic("Pey"))))
+
+label_Sin <- c("Sin" = expression(paste(bolditalic("Scl"))),"Mdi_Sin" = expression(paste("with ", italic("Mon"))),  "Pru_Sin"= expression(paste("with ", italic("Por"))), "Cau_Sin" = expression(paste("with ", italic("Cau"))), "Pey_Sin" = expression(paste("with ", italic("Pey"))),"Cau_Mdi_Sin" =  expression(paste("with ", italic("Mon"), " & ", italic("Cau"))),"Mdi_Pey_Sin" = expression(paste("with ", italic("Mon"), " & ", italic("Pey"))),"Cau_Pru_Sin" = expression(paste("with ", italic("Por"), " & ", italic("Cau"))), "Pey_Pru_Sin" = expression(paste("with ", italic("Por"), " & ", italic("Pey"))))
+
+label_Pey <- c("Pey" = expression(paste(bolditalic("Pey"))),"Mdi_Pey" = expression(paste("with ", italic("Mon"))),  "Pey_Pru"= expression(paste("with ", italic("Por"))), "Pey_Xen" = expression(paste("with ", italic("Xen"))), "Pey_Sin" = expression(paste("with ", italic("Scl"))),"Mdi_Pey_Xen" = expression(paste("with ", italic("Mon"), " & ", italic("Xen"))),"Mdi_Pey_Sin" = expression(paste("with ", italic("Mon"), " & ", italic("Scl"))),"Pey_Pru_Xen" =  expression(paste("with ", italic("Por"), " & ", italic("Xen"))), "Pey_Pru_Sin" =  expression(paste("with ", italic("Por"), " & ", italic("Scl"))))
+
+label_Cau <- c("Cau" = expression(paste(bolditalic("Cau"))),"Cau_Mdi" = expression(paste("with ", italic("Mon"))),  "Cau_Pru"= expression(paste("with ", italic("Por"))), "Cau_Xen" = expression(paste("with ", italic("Xen"))), "Cau_Sin" = expression(paste("with ", italic("Sin"))),"Cau_Mdi_Xen" =  expression(paste("with ", italic("Mon"), " & ", italic("Xen"))),"Cau_Mdi_Sin" = expression(paste("with ", italic("Mon"), " & ", italic("Scl"))),"Cau_Pru_Xen" = expression(paste("with ", italic("Por"), " & ", italic("Xen"))), "Cau_Pru_Sin" = expression(paste("with ", italic("Por"), " & ", italic("Scl"))))
+
+fill_color = c(mono = "#999999",sig = "#FF2800", ns = "#dbdbdb")
+label_Cat = c("mono" = "monoculture", "ns" = "no significant difference", "sig" = "significant difference")
+```
+
+
+# Stats
+
+#ANOVA (fragment ID( here named Sample) as random factor, because we measured each fragment three times per day)
+
+# summary of posthoc test gives warning: Warning in RET$pfunction("adjusted", ...) :Completion with error > abseps. This is likely because some fragments have zero data points in some treatments
+
+#Posthoc with glht() gives warning that it can not adjust properly, therefore used the emmeans packkage which worked well
+
+
+#-----------------------------------120 minuts-------------------------------
+```{r}
+Pru_all120$Mix <- factor(Pru_all120$Mix)
+
+#------------ Pru
+mod_frag_Pru120 <- lme(meanYII ~ Mix, random= ~1|Sample, data=Pru_all120)
+summary(mod_frag_Pru120)
+anova(mod_frag_Pru120)
+posthoc_Pru120<- emmeans(mod_frag_Pru120, list(pairwise~Mix), adjust="tukey")
+summary(posthoc_Pru120)
+
+# check normality of residulas and homogeneity of variance <- all good
+hist(resid(mod_frag_Pru120))
+qqnorm(resid(mod_frag_Pru120))
+plot(resid(mod_frag_Pru120)~fitted(mod_frag_Pru120))
+shapiro.test(resid(mod_frag_Pru120))
+leveneTest(residuals(mod_frag_Pru120)~Pru_all120$Mix)
+
+# get table for manuscript
+sum_Pru120 <- summary(posthoc_Pru120)$`pairwise differences of Mix` %>%
+  dplyr::mutate(
+    estimate = round(estimate, 2),
+    SE       = round(SE, 2),
+    t.ratio = round(t.ratio, 2),
+    p.value  = round(p.value, 3)
+  )
+
+# extracting the compact letter display for the graph below an
+cld_Pru120 <- multcomp::cld(posthoc_Pru120, alpha = 0.05, Letters=letters, sort=F)
+
+# get rid of tabs (empty space between letters)
+cld_Pru120 <- cld_Pru120 %>%  mutate(.group=gsub(" ","",.group))
+
+#Get letters for graphs
+cld_Pru120_letters <- cld_Pru120$.group
+
+
+#------------- Mdi
+Mdi_all120$Mix <- factor(Mdi_all120$Mix)
+
+mod_frag_Mdi120 <- lme(meanYII ~ Mix, random= ~1|Sample, data=Mdi_all120) 
+summary(mod_frag_Mdi120)
+anova(mod_frag_Mdi120)
+posthoc_Mdi120<- emmeans(mod_frag_Mdi120, list(pairwise~Mix), adjust="tukey")
+summary(posthoc_Mdi120)
+
+# check normality of residulas and homogeneity of variance <- shapiro p<0.05, looks graphicaly fine
+hist(resid(mod_frag_Mdi120))
+qqnorm(resid(mod_frag_Mdi120))
+plot(resid(mod_frag_Mdi120)~fitted(mod_frag_Mdi120))
+shapiro.test(resid(mod_frag_Mdi120))
+leveneTest(residuals(mod_frag_Mdi120)~Mdi_all120$Mix)
+
+# get table for manuscript
+sum_Mdi120 <- summary(posthoc_Mdi120)$`pairwise differences of Mix` %>%
+  dplyr::mutate(
+    estimate = round(estimate, 2),
+    SE       = round(SE, 2),
+    t.ratio = round(t.ratio, 2),
+    p.value  = round(p.value, 3)
+  )
+
+
+# extracting the compact letter display for the graph below an
+cld_Mdi120 <- multcomp::cld(posthoc_Mdi120, alpha=0.05, Letters=letters, sort=F)
+
+# get rid of tabs (empty space between letters)
+cld_Mdi120 <- cld_Mdi120 %>%  mutate(.group=gsub(" ","",.group))
+
+#Get letters for graphs
+cld_Mdi120_letters <- cld_Mdi120$.group
+
+#---------- Pey
+Pey_all120$Mix <- factor(Pey_all120$Mix)
+
+mod_frag_Pey120 <- lme((meanYII) ~ Mix, random= ~1|Sample, data=Pey_all120)
+summary(mod_frag_Pey120)
+anova(mod_frag_Pey120)
+posthoc_Pey120<- emmeans(mod_frag_Pey120, list(pairwise~Mix), adjust="tukey")
+summary(posthoc_Pey120)
+
+# check normality of residulas and homogeneity of variance <- shapiro p<0.05, looks graphicaly fine
+hist(resid(mod_frag_Pey120))
+qqnorm(resid(mod_frag_Pey120))
+plot(resid(mod_frag_Pey120)~fitted(mod_frag_Pey120))
+shapiro.test(resid(mod_frag_Pey120))
+leveneTest(residuals(mod_frag_Pey120)~Pey_all120$Mix)
+
+# get table for manuscript
+sum_Pey120 <- summary(posthoc_Pey120)$`pairwise differences of Mix` %>%
+  dplyr::mutate(
+    estimate = round(estimate, 2),
+    SE       = round(SE, 2),
+    t.ratio = round(t.ratio, 2),
+    p.value  = round(p.value, 3)
+  )
+
+# extracting the compact letter display for the graph below an
+cld_Pey120 <- multcomp::cld(posthoc_Pey120, alpha=0.05, Letters=letters, sort=F)
+
+# get rid of tabs (empty space between letters)
+cld_Pey120 <- cld_Pey120 %>%  mutate(.group=gsub(" ","",.group))
+
+#Get letters for graphs
+cld_Pey120_letters <- cld_Pey120$.group
+
+
+#------------ Cau
+Cau_all120$Mix <- factor(Cau_all120$Mix)
+
+mod_frag_Cau120 <- lme(meanYII ~ Mix, random= ~1|Sample, data=Cau_all120)
+summary(mod_frag_Cau120)
+anova(mod_frag_Cau120)
+posthoc_Cau120<- emmeans(mod_frag_Cau120, list(pairwise~Mix), adjust="tukey")
+summary(posthoc_Cau120)
+
+# check normality of residulas and homogeneity of variance <- shapiro p<0.05, looks graphicaly fine
+hist(resid(mod_frag_Cau120))
+qqnorm(resid(mod_frag_Cau120))
+plot(resid(mod_frag_Cau120)~fitted(mod_frag_Cau120))
+shapiro.test(resid(mod_frag_Cau120))
+leveneTest(residuals(mod_frag_Cau120)~Cau_all120$Mix)
+
+# get table for manuscript
+sum_Cau120 <- summary(posthoc_Cau120)$`pairwise differences of Mix` %>%
+  dplyr::mutate(
+    estimate = round(estimate, 2),
+    SE       = round(SE, 2),
+    t.ratio = round(t.ratio, 2),
+    p.value  = round(p.value, 3)
+  )
+
+# extracting the compact letter display for the graph below an
+cld_Cau120 <- multcomp::cld(posthoc_Cau120, alpha=0.05, Letters=letters, sort=F)
+
+# get rid of tabs (empty space between letters)
+cld_Cau120 <- cld_Cau120 %>%  mutate(.group=gsub(" ","",.group))
+
+#Get letters for graphs
+cld_Cau120_letters <- cld_Cau120$.group
+
+
+#------------ Xen
+Xen_all120$Mix <- factor(Xen_all120$Mix)
+
+mod_frag_Xen120 <- lme(meanYII ~ Mix, random= ~1|Sample, data=Xen_all120)
+summary(mod_frag_Xen120)
+anova(mod_frag_Xen120)
+posthoc_Xen120<- emmeans(mod_frag_Xen120, list(pairwise~Mix), adjust="tukey")
+summary(posthoc_Xen120)
+
+# check normality of residulas and homogeneity of variance <- shapiro p<0.05, looks graphicaly fine, the two outliers belong in the dataset
+hist(resid(mod_frag_Xen120))
+qqnorm(resid(mod_frag_Xen120))
+plot(resid(mod_frag_Xen120)~fitted(mod_frag_Xen120))
+shapiro.test(resid(mod_frag_Xen120))
+leveneTest(residuals(mod_frag_Xen120)~Xen_all120$Mix)
+
+# get table for manuscript
+sum_Xen120 <- summary(posthoc_Xen120)$`pairwise differences of Mix` %>%
+  dplyr::mutate(
+    estimate = round(estimate, 2),
+    SE       = round(SE, 2),
+    t.ratio = round(t.ratio, 2),
+    p.value  = round(p.value, 3)
+  )
+
+# extracting the compact letter display for the graph below an
+cld_Xen120 <- multcomp::cld(posthoc_Xen120, alpha=0.05, Letters=letters, sort=F)
+
+# get rid of tabs (empty space between letters)
+cld_Xen120 <- cld_Xen120 %>%  mutate(.group=gsub(" ","",.group))
+
+#Get letters for graphs
+cld_Xen120_letters <- cld_Xen120$.group
+
+
+#----------- Sin
+Sin_all120$Mix <- factor(Sin_all120$Mix)
+
+mod_frag_Sin120 <- lme(meanYII ~ Mix, random= ~1|Sample, data=Sin_all120)
+summary(mod_frag_Sin120)
+anova(mod_frag_Sin120)
+#posthoc_Sin120 <- glht(mod_frag_Sin120,linfct=mcp(Mix="Tukey"),test= adjusted("holm"))
+posthoc_Sin120<- emmeans(mod_frag_Sin120, list(pairwise~Mix), adjust="tukey")
+summary(posthoc_Sin120)
+
+# check normality of residulas and homogeneity of variance <- all good
+hist(resid(mod_frag_Sin120))
+qqnorm(resid(mod_frag_Sin120))
+plot(resid(mod_frag_Sin120)~fitted(mod_frag_Sin120))
+shapiro.test(resid(mod_frag_Sin120))
+leveneTest(residuals(mod_frag_Sin120)~Sin_all120$Mix)
+
+# get table for manuscript
+sum_Sin120 <- summary(posthoc_Sin120)$`pairwise differences of Mix` %>%
+  dplyr::mutate(
+    estimate = round(estimate, 2),
+    SE       = round(SE, 2),
+    t.ratio = round(t.ratio, 2),
+    p.value  = round(p.value, 3)
+  )
+
+# extracting the compact letter display for the graph below an
+cld_Sin120 <- multcomp::cld(posthoc_Sin120, alpha=0.05, Letters=letters, sort=F)
+
+# get rid of tabs (empty space between letters)
+cld_Sin120 <- cld_Sin120 %>%  mutate(.group=gsub(" ","",.group))
+
+#Get letters for graphs
+cld_Sin120_letters <- cld_Sin120$.group
+```
+
+
+
+# Add sig. dif to monoculture column for corlors in graph
+```{r}
+# 120 min
+Pru_all120 <- Pru_all120 %>% mutate(signi = case_when(Mix == "Pru" ~ "mono",
+                           Mix == "Pru_Xen" ~ "ns",
+                           Mix == "Pru_Sin" ~ "ns",
+                           Mix == "Cau_Pru" ~ "ns",
+                           Mix == "Pey_Pru" ~ "ns",
+                           Mix == "Cau_Pru_Xen" ~ "ns",
+                           Mix == "Pey_Pru_Xen" ~ "ns",
+                           Mix == "Cau_Pru_Sin" ~ "ns",
+                           Mix == "Pey_Pru_Sin" ~ "ns"))
+
+Mdi_all120 <- Mdi_all120 %>%  mutate(signi = case_when(Mix == "Mdi" ~ "mono",
+                           Mix == "Mdi_Xen" ~ "sig_low",
+                           Mix == "Mdi_Sin" ~ "ns",
+                           Mix == "Cau_Mdi" ~ "ns",
+                           Mix == "Mdi_Pey" ~ "ns",
+                           Mix == "Cau_Mdi_Xen" ~ "ns",
+                           Mix == "Mdi_Pey_Xen" ~ "ns",
+                           Mix == "Cau_Mdi_Sin" ~ "ns",
+                           Mix == "Mdi_Pey_Sin" ~ "ns"))
+
+
+Xen_all120 <- Xen_all120 %>%  mutate(signi =  case_when(Mix == "Xen" ~ "mono",
+                           Mix == "Mdi_Xen" ~ "ns",
+                           Mix == "Pru_Xen" ~ "ns",
+                           Mix == "Cau_Xen" ~ "ns",
+                           Mix == "Pey_Xen" ~ "ns",
+                           Mix == "Cau_Mdi_Xen" ~ "ns",
+                           Mix == "Mdi_Pey_Xen" ~ "ns",
+                           Mix == "Cau_Pru_Xen" ~ "ns",
+                           Mix == "Pey_Pru_Xen" ~ "ns"))
+
+Sin_all120 <- Sin_all120 %>%  mutate(signi =  case_when(Mix == "Sin" ~ "mono",
+                           Mix == "Mdi_Sin" ~ "ns",
+                           Mix == "Pru_Sin" ~ "ns",
+                           Mix == "Cau_Sin" ~ "ns",
+                           Mix == "Pey_Sin" ~ "ns",
+                           Mix == "Cau_Mdi_Sin" ~ "ns",
+                           Mix == "Mdi_Pey_Sin" ~ "ns",
+                           Mix == "Cau_Pru_Sin" ~ "ns",
+                           Mix == "Pey_Pru_Sin" ~ "ns"))
+
+Pey_all120 <- Pey_all120 %>%  mutate(signi =  case_when(Mix == "Pey" ~ "mono",
+                           Mix == "Mdi_Pey" ~ "sig_high",
+                           Mix == "Pey_Pru" ~ "sig_high",
+                           Mix == "Pey_Xen" ~ "sig_high",
+                           Mix == "Pey_Sin" ~ "sig_high",
+                           Mix == "Mdi_Pey_Xen" ~ "ns",
+                           Mix == "Mdi_Pey_Sin" ~ "ns",
+                           Mix == "Pey_Pru_Xen" ~ "ns",
+                           Mix == "Pey_Pru_Sin" ~ "ns"))
+
+Cau_all120 <- Cau_all120 %>%  mutate(signi =  case_when(Mix == "Cau" ~ "mono",
+                           Mix == "Cau_Mdi" ~ "sig_low",
+                           Mix == "Cau_Pru" ~ "ns",
+                           Mix == "Cau_Xen" ~ "ns",
+                           Mix == "Cau_Sin" ~ "ns",
+                           Mix == "Cau_Mdi_Xen" ~ "ns",
+                           Mix == "Cau_Mdi_Sin" ~ "ns",
+                           Mix == "Cau_Pru_Xen" ~ "ns",
+                           Mix == "Cau_Pru_Sin" ~ "ns"))
+```
+
+
+
+
+
+# same as above for 120 min
+```{r}
+fill_color2 = c(mono = "#999999",sig_high = "#54c42b", sig_low ="#FF0000", ns = "black")
+label_Cat2 = c("mono" = "monoculture", "ns" = "no significant difference", "sig_high" = "significantly higher", "sig_low" = "significantly lower")
+
+# 120 min
+Pru120 <- ggplot(Pru_all120, aes(x = meanYII, y = reorder(Mix, desc(Mix)))) +
+  geom_boxplot(outlier.shape = NA, lwd=1) +
+  geom_point(aes(colour = signi), position=position_jitterdodge(), size = 0.7)+
+  geom_hline(yintercept = c(8.5), linetype = "dashed")+
+  scale_y_discrete(labels = label_Pru)+
+  scale_x_continuous(expression(paste(bold("YII of "), bolditalic("P. rus"))), limits= c(0.4,0.6), breaks=c(0.4,0.5,0.6))+
+  scale_colour_manual(values= fill_color2,labels = label_Cat2)+
+  annotate("text", y= c(9,8,7,6,5,4,3,2,1), x= 0.59, label = cld_Pru120_letters, size = 4)+
+  theme2
+
+
+Mdi120 <- ggplot(Mdi_all120, aes(x = meanYII, y = reorder(Mix, desc(Mix)))) +
+  geom_boxplot(outlier.shape = NA, lwd=1) +
+  geom_point(aes(colour = signi), position=position_jitterdodge(), size = 0.7)+
+  geom_hline(yintercept = c(8.5), linetype = "dashed")+
+  scale_y_discrete(labels = label_Mdi)+
+  scale_x_continuous(expression(paste(bold("YII of "), bolditalic("M. digitata"))),limits = c(0.5,0.7), breaks=c(0.5,0.6,0.7))+
+  scale_colour_manual(values= fill_color2,labels = label_Cat2)+
+  annotate("text", y= c(9,8,7,6,5,4,3,2,1), x= 0.69, label = cld_Mdi120_letters, size = 4)+
+  theme2
+
+Sin120 <-ggplot(Sin_all120, aes(x = meanYII, y = reorder(Mix, desc(Mix)))) +
+  geom_boxplot(outlier.shape = NA, lwd=1) +
+  geom_point(aes(colour = signi), position=position_jitterdodge(), size = 0.7)+
+  geom_hline(yintercept = c(8.5), linetype = "dashed")+
+  scale_y_discrete(labels = label_Sin)+
+  scale_x_continuous(expression(paste(bold("YII of "), bolditalic("S. wanannensis"))),limits= c(0.4,0.6), breaks=c(0.4,0.5,0.6))+
+  scale_colour_manual(values= fill_color2,labels = label_Cat2)+
+  annotate("text", y= c(9,8,7,6,5,4,3,2,1), x= 0.59, label = cld_Sin120_letters, size = 4)+
+  theme2
+
+
+Xen120 <-ggplot(Xen_all120, aes(x = meanYII, y = reorder(Mix, desc(Mix)))) +
+  geom_boxplot(outlier.shape = NA, lwd=1) +
+  geom_point(aes(colour = signi), position=position_jitterdodge(), size = 0.7)+
+  geom_hline(yintercept = c(8.5), linetype = "dashed")+
+  scale_y_discrete(labels = label_Xen)+
+  scale_x_continuous(expression(paste(bold("YII of "), bolditalic("X. umbellata"))),limits= c(0.4,0.6), breaks=c(0.4,0.5,0.6))+
+  scale_colour_manual(values= fill_color2,labels = label_Cat2)+
+  annotate("text", y= c(9,8,7,6,5,4,3,2,1), x= 0.59, label = cld_Xen120_letters, size = 4)+
+  theme2
+
+Cau120 <-ggplot(Cau_all120, aes(x = meanYII, y = reorder(Mix, desc(Mix)))) +
+  geom_boxplot(outlier.shape = NA, lwd=1) +
+  geom_point(aes(colour = signi), position=position_jitterdodge(), size = 0.7)+
+  geom_hline(yintercept = c(8.5), linetype = "dashed")+
+  scale_y_discrete(labels = label_Cau)+
+  scale_x_continuous(expression(paste(bold("YII of "), bolditalic("C. brachypus"))),limits= c(0.5,0.71), breaks=c(0.5,0.6,0.7))+
+  scale_colour_manual(values= fill_color2,labels = label_Cat2)+
+  annotate("text", y= c(9,8,7,6,5,4,3,2,1), x= 0.7, label = cld_Cau120_letters, size = 4)+
+  theme2
+
+Pey120 <-ggplot(Pey_all120, aes(x = meanYII, y = reorder(Mix, desc(Mix)))) +
+  geom_boxplot(outlier.shape = NA, lwd=1) +
+ geom_point(aes(colour = signi), position=position_jitterdodge(), size = 0.7)+
+  geom_hline(yintercept = c(8.5), linetype = "dashed")+
+  scale_y_discrete(labels = label_Pey)+
+  scale_x_continuous(expression(paste(bold("YII of "), bolditalic("Peyssonnelia sp."))),limits = c(0.4,0.64), breaks=c(0.4,0.5,0.6))+
+  scale_colour_manual(values= fill_color2,labels = label_Cat2)+
+  annotate("text", y= c(9,8,7,6,5,4,3,2,1), x= 0.63, label = cld_Pey120_letters, size = 4)+
+  theme2
+
+
+ #arrange all plots together
+arranged_allPAM_rev120 <-
+   Mdi120+ Pru120+ Xen120+ Sin120+ Pey120+ Cau120+
+          plot_layout( ncol = 2, nrow =3, guides = "collect") +
+      plot_annotation(tag_levels = list(c("a)","b)", "c)", "d)", "e)", "f)"))) &
+          theme(plot.tag = element_text(size = 16, face="bold"),
+                plot.tag.position = c(0.1,0.99),
+                plot.title= element_blank(),
+                legend.position = "none" )
+               # legend.title = element_blank() )&
+#  scale_fill_manual(values = fill_color, limits = names(fill_color))
+
+ggsave("Graphs/PAM_all_reversed120_30.png", width=10, height= 10, limitsize=FALSE, dpi= 900, arranged_allPAM_rev120)
+
+```
+
+```{r}
+#summary stats
+descriptive_Pru <- Pru_all120 %>%  group_by(Mix) %>%
+    summarise(
+      mean = round(mean(meanYII),3),                                                   
+      sd = round(sd(sdYII),3))
+
+descriptive_Mdi <- Mdi_all120 %>%  group_by(Mix) %>%
+    summarise(
+      mean = round(mean(meanYII),3),                                                   
+      sd = round(sd(sdYII),3))
+
+descriptive_Xen <- Xen_all120 %>%  group_by(Mix) %>%
+    summarise(
+      mean = round(mean(meanYII),3),                                                   
+      sd = round(sd(sdYII),3))
+
+descriptive_Sin <- Sin_all120 %>%  group_by(Mix) %>%
+    summarise(
+      mean = round(mean(meanYII),3),                                                   
+      sd = round(sd(sdYII),3))
+
+descriptive_Pey <- Pey_all120 %>%  group_by(Mix) %>%
+    summarise(
+      mean = round(mean(meanYII),3),                                                   
+      sd = round(sd(sdYII),3))
+
+descriptive_Cau <- Cau_all120 %>%  group_by(Mix) %>%
+    summarise(
+      mean = round(mean(meanYII),3),                                                   
+      sd = round(sd(sdYII),3))
+```
