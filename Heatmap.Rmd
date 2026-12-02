@@ -1,0 +1,364 @@
+# Load packages
+```{r include=FALSE}
+library(tidyverse)
+library(lubridate)
+library(ggpubr)
+library(rstatix)
+library(patchwork)
+```
+
+
+# Load Data
+```{r include=FALSE}
+dat <- read_csv(file = "Data/ExpectedValues_percombination.csv")%>%
+          dplyr::select(-...1)
+
+# get column with species in incubation (without fragment ID)
+dat$species_all <- dat$fragment_ID %>%  gsub("A1", "",.) %>% gsub("A2", "",.) %>% gsub("A3", "",.)%>% gsub("A4", "",.)%>% gsub("B1", "", .) %>% gsub("B2", "", .) %>% gsub("B3", "", .)%>% gsub("B4", "",.)%>% gsub("C1", "", .) %>% gsub("C2", "", .) %>% gsub("C3", "", .) %>% gsub("C4", "",.) %>% gsub("[[:digit:]]+", "", .)
+```
+
+-------# Outlier exclusion of all_dom
+```{r}
+# Calc outliers in Polycultures
+dat_all <- dat %>% 
+mutate(Calc_umol_h_con=ifelse(fragment_ID=="XenA1_XenA3_PruB1" & day == 26, NA, Calc_umol_h_con),#soft_dom
+Calc_umol_AFDW_mg=ifelse(fragment_ID=="XenA1_XenA3_PruB1" & day == 26, NA, Calc_umol_AFDW_mg),
+TA_umolL=ifelse(fragment_ID=="XenA1_XenA3_PruB1" & day == 26, NA, TA_umolL),
+
+Calc_umol_h_con=ifelse(fragment_ID=="SinB2_PeyB2_PruB2" & day == 33, NA, Calc_umol_h_con),#triple
+Calc_umol_AFDW_mg=ifelse(fragment_ID=="SinB2_PeyB2_PruB2" & day == 33, NA, Calc_umol_AFDW_mg),
+TA_umolL=ifelse(fragment_ID=="SinB2_PeyB2_PruB2" & day == 33, NA, TA_umolL),
+
+Calc_umol_h_con=ifelse(fragment_ID=="PruB2_PruB3_CauA2" & day == 10, NA, Calc_umol_h_con),#stony_dom_m
+Calc_umol_AFDW_mg=ifelse(fragment_ID=="PruB2_PruB3_CauA2" & day == 10, NA, Calc_umol_AFDW_mg),
+TA_umolL=ifelse(fragment_ID=="PruB2_PruB3_CauA2" & day == 10, NA, TA_umolL))
+
+```
+
+# calculate difference between observed and expected values and normalize to % (called relative difference or realtive error)
+```{r}
+# ((100/ exp)* net_obs) -100, rewritten it is ((net_obs/exp)*100)-100, is the same as ((net_obs/exp)-1)*100
+
+dat_all$exp_obs_net_photo <- with(dat_all, dat_all$net_photo_h_AFDW - dat_all$exp_net_AFDW)
+dat_all$exp_obs_net_photo_perc <- with(dat_all, ((100 / dat_all$exp_net_AFDW) * dat_all$net_photo_h_AFDW)-100)
+dat_all$exp_obs_net_photo_perc <- round(dat_all$exp_obs_net_photo_perc, 5)
+
+dat_all$exp_obs_gross_photo <- with(dat_all, dat_all$gross_photo_h_AFDW - dat_all$exp_gross_AFDW)
+dat_all$exp_obs_gross_photo_perc <- with(dat_all, ((100 / dat_all$exp_gross_AFDW) * dat_all$gross_photo_h_AFDW)-100)
+dat_all$exp_obs_gross_photo_perc <- round(dat_all$exp_obs_gross_photo_perc, 5)
+
+dat_all$exp_obs_respiration <- with(dat_all, dat_all$respiration_h_AFDW - dat_all$exp_resp_AFDW)
+dat_all$exp_obs_respiration_perc <- with(dat_all, ((100 / dat_all$exp_resp_AFDW) * dat_all$respiration_h_AFDW)-100)
+dat_all$exp_obs_respiration_perc <- round(dat_all$exp_obs_respiration_perc, 5)
+
+dat_all$exp_obs_calc <- with(dat_all, dat_all$Calc_umol_AFDW_mg - dat_all$exp_calc_AFDW)
+dat_all$exp_obs_calc_perc <- with(dat_all, ((100 / dat_all$exp_calc_AFDW) * dat_all$Calc_umol_AFDW_mg)-100)
+dat_all$exp_obs_calc_perc <- round(dat_all$exp_obs_calc_perc, 5)
+
+# exclude outdated dataframe
+rm(dat)
+```
+
+
+-------# Outlier exclusion Mac_Soft
+```{r}
+dat_all <- dat_all %>% 
+mutate(Calc_umol_h_con=ifelse(fragment_ID=="XenA2_Cau2A2" & day == 14.0, NA, Calc_umol_h_con),
+Calc_umol_AFDW_mg=ifelse(fragment_ID=="XenA2_Cau2A2" & day == 14.0, NA, Calc_umol_AFDW_mg),
+TA_umolL=ifelse(fragment_ID=="XenA2_Cau2A2" & day == 14.0, NA, TA_umolL), # macsoft
+exp_obs_calc_perc= ifelse(fragment_ID=="XenA2_Cau2A2" & day == 14.0, NA, exp_obs_calc_perc),
+
+Calc_umol_h_con=ifelse(fragment_ID=="XenA3_Cau2A4" & day == 14.0, NA, Calc_umol_h_con),
+Calc_umol_AFDW_mg=ifelse(fragment_ID=="XenA3_Cau2A4" & day == 14.0, NA, Calc_umol_AFDW_mg),
+TA_umolL=ifelse(fragment_ID=="XenA3_Cau2A4" & day == 14.0, NA, TA_umolL), # macsoft
+exp_obs_calc_perc= ifelse(fragment_ID=="XenA3_Cau2A4" & day == 14.0, NA, exp_obs_calc_perc),
+
+Calc_umol_h_con=ifelse(fragment_ID=="XenA1_Cau2A1" & day == 14.0, NA, Calc_umol_h_con),
+Calc_umol_AFDW_mg=ifelse(fragment_ID=="XenA1_Cau2A1" & day == 14.0, NA, Calc_umol_AFDW_mg),
+TA_umolL=ifelse(fragment_ID=="XenA1_Cau2A1" & day == 14.0, NA, TA_umolL), # macsoft
+exp_obs_calc_perc= ifelse(fragment_ID=="XenA1_Cau2A1" & day == 14.0, NA, exp_obs_calc_perc),
+
+Calc_umol_h_con=ifelse(fragment_ID=="XenB3_PeyB3" & day == 7.0, NA, Calc_umol_h_con),
+Calc_umol_AFDW_mg=ifelse(fragment_ID=="XenB3_PeyB3" & day == 7.0, NA, Calc_umol_AFDW_mg),
+TA_umolL=ifelse(fragment_ID=="XenB3_PeyB3" & day == 7.0, NA, TA_umolL), # macsoft
+exp_obs_calc_perc= ifelse(fragment_ID=="XenB3_PeyB3" & day == 7.0, NA, exp_obs_calc_perc),
+
+Calc_umol_h_con=ifelse(fragment_ID=="SinC1_CauC1" & day == 6.0, NA, Calc_umol_h_con),
+Calc_umol_AFDW_mg=ifelse(fragment_ID=="SinC1_CauC1" & day == 6.0, NA, Calc_umol_AFDW_mg),
+TA_umolL=ifelse(fragment_ID=="SinC1_CauC1" & day == 6.0, NA, TA_umolL), # macsoft
+exp_obs_calc_perc= ifelse(fragment_ID=="SinC1_CauC1" & day == 6.0, NA, exp_obs_calc_perc),
+
+respiration_h_AFDW=ifelse(fragment_ID=="XenA2_PeyA2" & day == 8.0, NA, respiration_h_AFDW),
+exp_obs_respiration_perc=ifelse(fragment_ID=="XenA2_PeyA2" & day == 8.0, NA, exp_obs_respiration_perc),
+gross_photo_h_AFDW=ifelse(fragment_ID=="XenA2_PeyA2" & day == 8.0, NA, gross_photo_h_AFDW),
+exp_obs_gross_photo_perc=ifelse(fragment_ID=="XenA2_PeyA2" & day == 8.0, NA, exp_obs_gross_photo_perc), # macsoft
+
+respiration_h_AFDW=ifelse(fragment_ID=="XenA1_PeyA1" & day == 8.0, NA, respiration_h_AFDW),
+exp_obs_respiration_perc=ifelse(fragment_ID=="XenA1_PeyA1" & day == 8.0, NA, exp_obs_respiration_perc),
+gross_photo_h_AFDW=ifelse(fragment_ID=="XenA1_PeyA1" & day == 8.0, NA, gross_photo_h_AFDW),
+exp_obs_gross_photo_perc=ifelse(fragment_ID=="XenA1_PeyA1" & day == 8.0, NA, exp_obs_gross_photo_perc)) # macsoft
+```
+
+-------# Outlier exclusion Triple
+```{r}
+dat_all <- dat_all %>% 
+mutate(Calc_umol_h_con=ifelse(fragment_ID=="SinB2_PeyB2_PruB2" & day == 33.0, NA, Calc_umol_h_con),
+Calc_umol_AFDW_mg=ifelse(fragment_ID=="SinB2_PeyB2_PruB2" & day == 33.0, NA, Calc_umol_AFDW_mg),
+TA_umolL=ifelse(fragment_ID=="SinB2_PeyB2_PruB2" & day == 33.0, NA, TA_umolL),
+exp_obs_calc_perc= ifelse(fragment_ID=="SinB2_PeyB2_PruB2" & day == 33.0, NA, exp_obs_calc_perc))#triple
+```
+
+```{r}
+# Get dataframe with melted results
+
+# Netto photo
+Net <- dat_all %>%  dplyr::select("species_all", "net_photo_h_AFDW") %>%
+        mutate(Label = as.factor("Net Photo")) %>%
+        dplyr::rename(Netphoto = net_photo_h_AFDW)
+
+ExpNet <- dat_all %>%  dplyr::select("species_all", "exp_net_AFDW") %>%
+        mutate(Label = as.factor("ExpNet Photo")) %>%
+        dplyr::rename(Netphoto = exp_net_AFDW)
+
+Net_dom <- rbind(Net, ExpNet)
+rm(Net, ExpNet)
+
+# Gross photo
+Gross <- dat_all %>%  dplyr::select("species_all", "gross_photo_h_AFDW") %>%
+        mutate(Label = as.factor("Gross Photo")) %>%
+        dplyr::rename(Grossphoto = gross_photo_h_AFDW)
+
+ExpGross <- dat_all %>%  dplyr::select("species_all", "exp_gross_AFDW") %>%
+        mutate(Label = as.factor("ExpGross Photo")) %>%
+        dplyr::rename(Grossphoto = exp_gross_AFDW)
+
+Gross_dom <- rbind(Gross, ExpGross)
+rm(Gross, ExpGross)
+
+# Respiration
+Resp <- dat_all %>%  dplyr::select("species_all", "respiration_h_AFDW") %>%
+        mutate(Label = as.factor("Resp")) %>%
+        dplyr::rename(Respiration = respiration_h_AFDW)
+
+ExpResp <- dat_all %>%  dplyr::select("species_all", "exp_resp_AFDW") %>%
+        mutate(Label = as.factor("ExpResp")) %>%
+        dplyr::rename(Respiration = exp_resp_AFDW)
+
+Resp_dom <- rbind(Resp, ExpResp)
+rm(Resp, ExpResp)
+
+# Calcification
+Calc <- dat_all %>%  dplyr::select("species_all", "Calc_umol_AFDW_mg") %>%
+        mutate(Label = as.factor("Calc")) %>%
+        dplyr::rename(Calcification = Calc_umol_AFDW_mg)
+
+ExpCalc <- dat_all %>%  dplyr::select("species_all", "exp_calc_AFDW") %>%
+        mutate(Label = as.factor("ExpCalc")) %>%
+        dplyr::rename(Calcification = exp_calc_AFDW)
+
+Calc_dom <- rbind(Calc, ExpCalc)
+rm(Calc, ExpCalc)
+```
+
+# filter species combinations
+```{r}
+all_treat <- dat_all %>%  filter(Category == "stony_dom_s" | Category == "stony_dom_m" | Category == "soft_dom" | Category == "mac_dom" | Category == "mac_soft" | Category == "triple")
+
+all_treat$species_all <- factor(all_treat$species_all,levels= c("Xen_Xen_Mdi", "Sin_Sin_Mdi", "Xen_Xen_Pru", "Sin_Sin_Pru","Mdi_Mdi_Xen", "Mdi_Mdi_Sin","Pru_Pru_Xen", "Pru_Pru_Sin", "Cau_Cau_Mdi", "Pey_Pey_Mdi", "Cau_Cau_Pru", "Pey_Pey_Pru",  "Mdi_Mdi_Cau", "Mdi_Mdi_Pey","Pru_Pru_Cau",  "Pru_Pru_Pey","Xen_Pey_Mdi", "Xen_Pey_Pru", "Xen_Pey", "Sin_Pey_Mdi", "Sin_Pey_Pru","Sin_Pey", "Xen_Cau_Mdi", "Xen_Cau_Pru","Xen_Cau", "Sin_Cau_Mdi", "Sin_Cau_Pru","Sin_Cau"))
+```
+
+# Heatmap: % change from expected productivity
+```{r heatmap-data}
+# --- Settings ------------------------------------------------------------------
+# data code -> abbreviation used in the figures
+sp_names <- c(Mdi = "Mon", Pru = "Por",
+              Xen = "Xen", Sin = "Scl",
+              Pey = "Pey", Cau = "Cau")
+sp_order <- c("Mdi", "Pru", "Xen", "Sin", "Pey", "Cau")   # Mon, Por, Xen, Scl, Pey, Cau
+
+resp_labels <- c(Net   = "Net photosynthesis",
+                 Resp  = "Respiration",
+                 Gross = "Gross photosynthesis",
+                 Calc  = "Calcification")
+
+type_labels <- c(II  = "stony corals >\nsoft coral or\nmacroalgae",
+                 III = "stony corals <\nsoft coral or\nmacroalgae",
+                 IV  = "macroalgae &\nsoft coral &\nstony coral",
+                 V   = "macroalgae &\nsoft coral")
+
+# observed, expected and % columns per response variable
+resp_cols <- tribble(
+  ~response, ~obs_col,             ~exp_col,         ~pct_col,
+  "Net",     "net_photo_h_AFDW",   "exp_net_AFDW",   "exp_obs_net_photo_perc",
+  "Resp",    "respiration_h_AFDW", "exp_resp_AFDW",  "exp_obs_respiration_perc",
+  "Gross",   "gross_photo_h_AFDW", "exp_gross_AFDW", "exp_obs_gross_photo_perc",
+  "Calc",    "Calc_umol_AFDW_mg",  "exp_calc_AFDW",  "exp_obs_calc_perc")
+
+# Test per incubation set and response, as used for Fig. 4e-h (ii & iii) and Fig. 5d-f (iv & v)
+test_lookup <- tribble(
+  ~set,     ~response, ~method,
+  "II_III", "Net",     "wilcoxon",
+  "II_III", "Resp",    "wilcoxon",
+  "II_III", "Gross",   "t",
+  "II_III", "Calc",    "t",
+  "IV_V",   "Net",     "wilcoxon",
+  "IV_V",   "Resp",    "wilcoxon",
+  "IV_V",   "Gross",   "wilcoxon",
+  "IV_V",   "Calc",    "t")
+
+# --- Incubation type per row ------------------------------------------------------
+hm_dat <- all_treat %>%
+  mutate(species_all = as.character(species_all),
+         type = case_when(
+           Category %in% c("stony_dom_s", "stony_dom_m") ~ "II",
+           Category %in% c("soft_dom", "mac_dom")        ~ "III",
+           Category == "triple"                          ~ "IV",
+           Category == "mac_soft"                        ~ "V")) %>%
+  filter(!is.na(type))
+
+# --- Species roles per combination ------------------------------------------------
+# stony_dom_s/m:    "Mdi_Mdi_Xen" -> stony = 1st, neighbour = 3rd        (type ii)
+# soft_dom/mac_dom: "Xen_Xen_Mdi" -> neighbour = 1st, stony = 3rd        (type iii)
+# triple:           "Xen_Pey_Mdi" -> soft = 1st, alga = 2nd, stony = 3rd (type iv)
+# mac_soft:         "Xen_Pey"     -> soft = 1st, alga = 2nd              (type v)
+combos <- hm_dat %>%
+  distinct(Category, type, species_all) %>%
+  separate(species_all, into = c("s1", "s2", "s3"), sep = "_",
+           fill = "right", remove = FALSE) %>%
+  mutate(stony     = case_when(type == "II" ~ s1, type %in% c("III", "IV") ~ s3),
+         neighbour = case_when(type == "II" ~ s3, type == "III" ~ s1),
+         soft      = case_when(type %in% c("IV", "V") ~ s1),
+         alga      = case_when(type %in% c("IV", "V") ~ s2)) %>%
+  dplyr::select(-s1, -s2, -s3)
+
+# --- Stats exactly as in the old code ----------------------------------------------
+# Melted data frame (observed rows, then expected rows), grouped per species
+# combination, tested with the same rstatix functions and settings as the old code.
+run_old_test <- function(df, obs_col, exp_col, method) {
+  melted <- bind_rows(
+    df %>% transmute(Category, species_all, value = .data[[obs_col]], Label = "Observed"),
+    df %>% transmute(Category, species_all, value = .data[[exp_col]], Label = "Expected")) %>%
+    mutate(Label = factor(Label, levels = c("Observed", "Expected"))) %>%
+    group_by(Category, species_all)
+
+  if (method == "t") {
+    melted %>% pairwise_t_test(value ~ Label, paired = TRUE, p.adjust.method = "bonferroni")
+  } else {
+    melted %>% wilcox_test(value ~ Label, paired = TRUE, p.adjust.method = "bonferroni")
+  }
+}
+
+type_sets  <- list(II_III = c("II", "III"), IV_V = c("IV", "V"))
+stats_list <- list()
+
+for (i in seq_len(nrow(resp_cols))) {
+  rc <- resp_cols[i, ]
+  for (s in names(type_sets)) {
+    df <- hm_dat %>% filter(type %in% type_sets[[s]])
+    if (rc$response == "Calc") df <- df %>% filter(type != "V")   # no Calc for v
+    method <- test_lookup$method[test_lookup$set == s & test_lookup$response == rc$response]
+
+    stats_list[[length(stats_list) + 1]] <-
+      run_old_test(df, rc$obs_col, rc$exp_col, method) %>%
+      mutate(response = rc$response,
+             test     = if (method == "t") "paired t-test" else "Wilcoxon signed-rank") %>%
+      dplyr::select(Category, species_all, response, test, n1, p)
+  }
+}
+
+# Stars from the raw p-value, as in the asterisk() function of the old code
+hm_stats <- bind_rows(stats_list) %>%
+  mutate(stars = case_when(p < 0.001 ~ "***",
+                           p < 0.01  ~ "**",
+                           p < 0.05  ~ "*",
+                           TRUE      ~ ""))
+
+# --- median % change from expected per combination -------------------------------------
+hm_medians <- hm_dat %>%
+  dplyr::select(Category, type, species_all, all_of(resp_cols$pct_col)) %>%
+  pivot_longer(all_of(resp_cols$pct_col), names_to = "pct_col", values_to = "pct") %>%
+  left_join(dplyr::select(resp_cols, response, pct_col), by = "pct_col") %>%
+  filter(!(type == "V" & response == "Calc")) %>%      # calcification of v stays empty
+  group_by(Category, type, species_all, response) %>%
+  summarise(median_pct = median(pct, na.rm = TRUE), .groups = "drop")
+
+# --- Combine -------------------------------------------------------------------------
+hm_sum <- hm_medians %>%
+  left_join(hm_stats, by = c("Category", "species_all", "response")) %>%
+  left_join(combos,   by = c("Category", "type", "species_all")) %>%
+  mutate(stars = coalesce(stars, ""),
+         label = paste0(sprintf("%+.0f", median_pct), stars))
+
+# Table for the supplement / to check against the old figures
+write_csv(hm_sum, "Graphs/heatmap_summary_table.csv")
+```
+
+```{r heatmap-plot, fig.width=6, fig.height=7.5}
+# --- Row labels and order ---------------------------------------------------------
+sp  <- function(code) unname(sp_names[code])
+ord <- function(code) match(code, sp_order)
+
+hm_plot_df <- hm_sum %>%
+  mutate(
+    response = factor(response, levels = names(resp_labels), labels = resp_labels),
+    type_lab = factor(type, levels = names(type_labels), labels = type_labels),
+    row = case_when(
+      type %in% c("II", "III") ~ paste0(sp(stony), " + ", sp(neighbour)),
+      type == "IV"             ~ paste0(sp(stony), " + ", sp(soft), " + ", sp(alga)),
+      type == "V"              ~ paste0(sp(soft), " + ", sp(alga))),
+    # sort keys: outer loop = neighbour / alga, inner loop = stony coral
+    # ii & iii: Mon+Xen, Por+Xen, Mon+Scl, Por+Scl, Mon+Pey, Por+Pey, Mon+Cau, Por+Cau
+    # iv:       Mon+Xen+Pey, Por+Xen+Pey, Mon+Scl+Pey, ..., Por+Scl+Cau
+    # v:        Xen+Pey, Scl+Pey, Xen+Cau, Scl+Cau
+    k_type = match(type, names(type_labels)),
+    k1 = if_else(type %in% c("II", "III"), ord(neighbour), ord(alga)),
+    k2 = if_else(type %in% c("II", "III"), ord(stony),     ord(soft)),
+    k3 = if_else(type == "IV", ord(stony), 0L)) %>%
+  arrange(k_type, k1, k2, k3) %>%
+  mutate(row = factor(row, levels = rev(unique(row))))
+
+# --- Colour scale (diverging, symmetric around 0) ---------------------------------
+lim <- NULL          # set e.g. lim <- 50 to cap extreme values (they get squished)
+if (is.null(lim)) lim <- ceiling(max(abs(hm_plot_df$median_pct), na.rm = TRUE) / 10) * 10
+
+# --- Plot -------------------------------------------------------------------------
+p_hm <- ggplot(hm_plot_df, aes(x = response, y = row, fill = median_pct)) +
+  geom_tile(colour = "white", linewidth = 0.8) +
+  geom_text(aes(label = label, colour = abs(median_pct) > 0.55 * lim), size = 2.6) +
+  scale_fill_gradient2(low = "#b2182b", mid = "#f0efec", high = "#2166ac",
+                       midpoint = 0, limits = c(-lim, lim),
+                       oob = scales::squish, na.value = "grey90",
+                       name = "Change from\nexpected (%)") +
+  scale_colour_manual(values = c(`TRUE` = "white", `FALSE` = "grey15"), guide = "none") +
+  scale_x_discrete(position = "top", drop = FALSE,
+                   labels = function(x) str_wrap(x, 12)) +
+  facet_grid(type_lab ~ ., scales = "free_y", space = "free_y", switch = "y") +
+  labs(x = NULL, y = NULL,
+       caption = paste0(
+         "median % change of observed from expected productivity ",
+         "(expected = sum of monoculture rates of the same fragments).\n",
+         "* p < 0.05, ** p < 0.01, *** p < 0.001; observed vs. expected: Wilcoxon signed-rank test ",
+         "(net photosynthesis, respiration; gross photosynthesis in degraded-reef incubations) or ",
+         "paired t-test (calcification; gross photosynthesis in phase-shift incubations).\n",
+         "Calcification is not shown for macroalgae & soft coral incubations (no stony corals).\n",
+         "Mon = M. digitata, Por = P. rus, Xen = X. umbellata, Scl = S. wanannense, ",
+         "Pey = Peyssonnelia sp., Cau = C. brachypus.")) +
+  theme_minimal(base_size = 9) +
+  theme(panel.grid         = element_blank(),
+        panel.spacing.y    = unit(0, "pt"),     # no break between incubation types
+        strip.placement    = "outside",
+        strip.text.y.left  = element_text(angle = 0, hjust = 1, face = "bold", size = 7,
+                                          margin = margin(r = 3, l = 3)),
+        strip.background   = element_rect(fill = "grey95", colour = "white"),
+        axis.text.y        = element_text(colour = "grey15"),
+        axis.text.x.top    = element_text(colour = "grey15", face = "bold"),
+        legend.title       = element_text(size = 8),
+        plot.caption       = element_text(hjust = 0, size = 7, colour = "grey30"),
+        plot.caption.position = "plot")
+
+p_hm
+
+ggsave("Graphs/heatmap_change_from_expected.png", p_hm, width = 160, height = 190, units = "mm", dpi = 700)
+```
+
+
