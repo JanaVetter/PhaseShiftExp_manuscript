@@ -39,5 +39,7 @@ R version 4.3.1 (2023-06-16 ucrt)
   
 3.3 MacSoft_Triple  
 (Expected vs Observed graphs of stony coral, soft coral and macroalgae mixed incubations)
+
+3.4 Summary heatmap of analysis 3.2 and 3.3
   
-3.4 Analysis_PAM
+3.5 Analysis_PAM
